@@ -31,6 +31,7 @@ export function normalizeConfig(config) {
     variants,
     trials,
     timeoutMs: Number(config.timeoutMs) || 180000,
+    pricing: config.pricing && typeof config.pricing === 'object' ? config.pricing : null,
   };
 }
 
@@ -68,6 +69,7 @@ export async function runOne({ cfg, task, variant, trial, configDir, adapter }) 
       exitCode: run.exitCode === undefined ? null : run.exitCode,
       durationMs: run.durationMs || 0,
       tokens: run.tokens || null,
+      tokensSource: run.tokensSource || null,
       stdout: run.stdout || '',
       stderr: run.stderr || '',
     };

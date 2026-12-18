@@ -130,7 +130,8 @@ async function cmdRun(configPath, outPath) {
     onResult(r) {
       n++;
       const failed = r.checks.filter((c) => !c.ok).map((c) => `${c.type}: ${c.detail}`).join('; ');
-      console.log(`[${n}/${total}] ${r.taskId} · ${r.variantId} · trial ${r.trial} → ${r.passed ? 'PASS' : 'FAIL'} (${r.durationMs} ms)${failed ? ' — ' + failed : ''}`);
+      const tk = r.tokens ? `, tokens ${r.tokens.input}/${r.tokens.output}${r.tokensSource === 'session' ? ' via session' : ''}` : '';
+      console.log(`[${n}/${total}] ${r.taskId} · ${r.variantId} · trial ${r.trial} → ${r.passed ? 'PASS' : 'FAIL'} (${r.durationMs} ms${tk})${failed ? ' — ' + failed : ''}`);
       if (!r.passed && r.exitCode !== 0 && r.exitCode !== null) {
         const tail = (r.stderr || '').trim().split(/\r?\n/).slice(-3).join(' | ');
         if (tail) console.log('      stderr: ' + tail.slice(0, 400));
@@ -144,8 +145,9 @@ async function cmdRun(configPath, outPath) {
   const summary = summarize(results, cfg);
   const cmp = compare(summary);
   console.log('');
-  console.log(formatText(cmp));
-  const html = renderHtml(cmp, { generatedAt: new Date().toISOString() });
+  const meta = { generatedAt: new Date().toISOString(), currency: cfg.pricing && cfg.pricing.currency ? String(cfg.pricing.currency) : '' };
+  console.log(formatText(cmp, meta));
+  const html = renderHtml(cmp, meta);
   const reportPath = path.resolve(outPath || path.join(dir, 'ab-report.html'));
   fs.writeFileSync(reportPath, html, 'utf8');
   console.log(`report: ${reportPath}`);

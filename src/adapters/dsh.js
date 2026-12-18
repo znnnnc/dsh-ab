@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { collectSessionTokens, resolveSessionRoots } from '../usage.js';
 
 function resolveDsh(env) {
   if (env.DSH_AB_DSH_CMD) return { cmd: env.DSH_AB_DSH_CMD, prefix: [], shell: false };
@@ -43,7 +44,17 @@ export function extractTokens(text) {
   return found ? { input, output } : null;
 }
 
-export function createDshAdapter({ profile } = {}) {
+function sessionTokens(env, variant, sessionDirs, startedAt) {
+  try {
+    const extra = [...(sessionDirs || []), ...(variant.sessionDirs || [])];
+    const roots = resolveSessionRoots(env, extra);
+    return collectSessionTokens({ roots, sinceMs: startedAt, env });
+  } catch {
+    return null;
+  }
+}
+
+export function createDshAdapter({ profile, sessionDirs } = {}) {
   return {
     name: 'dsh',
     run({ prompt, cwd, variant, trial, env, timeoutMs }) {
@@ -54,6 +65,8 @@ export function createDshAdapter({ profile } = {}) {
       if (r.electron) childEnv.ELECTRON_RUN_AS_NODE = '1';
       return new Promise((resolve) => {
         const started = Date.now();
+        // mtime granularity on some filesystems is coarse; look slightly back.
+        const sinceMs = started - 1500;
         let child;
         try {
           child = r.shell
@@ -71,12 +84,19 @@ export function createDshAdapter({ profile } = {}) {
         child.stderr.on('data', (d) => { stderr += d; });
         const done = (code) => {
           clearTimeout(timer);
+          let tokens = extractTokens(stdout + '\n' + stderr);
+          let tokensSource = tokens ? 'stdout' : null;
+          if (!tokens) {
+            const fromSession = sessionTokens(env, variant, sessionDirs, sinceMs);
+            if (fromSession) { tokens = fromSession; tokensSource = 'session'; }
+          }
           resolve({
             exitCode: timedOut ? null : code,
             stdout,
             stderr: timedOut ? stderr + '\n[dsh-ab] timed out' : stderr,
             durationMs: Date.now() - started,
-            tokens: extractTokens(stdout + '\n' + stderr),
+            tokens,
+            tokensSource,
           });
         };
         child.on('error', (e) => { clearTimeout(timer); resolve({ exitCode: null, stdout, stderr: stderr + String(e.message || e), durationMs: Date.now() - started, tokens: null }); });

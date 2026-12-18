@@ -6,17 +6,26 @@ export function escapeHtml(s) {
 
 const pct = (r) => `${Math.round((Number(r) || 0) * 100)}%`;
 const pad = (s, n) => { s = String(s); return s.length >= n ? s : s + ' '.repeat(n - s.length); };
+const hasCost = (cmp) => cmp.baseline.cost !== undefined || cmp.candidate.cost !== undefined;
 
-export function formatText(cmp) {
+const tokenText = (s) => {
+  if (!s.tokens) return '-';
+  let t = `${s.tokens.input}/${s.tokens.output}`;
+  if (s.tokens.cacheHit) t += ` (cache ${s.tokens.cacheHit})`;
+  return t;
+};
+const costText = (s, currency) => (s.cost === null || s.cost === undefined ? '-' : `${Number(s.cost).toFixed(4)} ${currency || ''}`.trim());
+
+export function formatText(cmp, meta = {}) {
+  const currency = meta.currency || '';
   const lines = [];
   lines.push(`A/B result: ${cmp.baselineId} (baseline) vs ${cmp.candidateId} (candidate)`);
   lines.push('');
-  lines.push(`${pad('variant', 14)} ${pad('pass', 16)} ${pad('avg ms', 10)} ${pad('tokens in/out', 16)}`);
+  lines.push(`${pad('variant', 14)} ${pad('pass', 16)} ${pad('avg ms', 10)} ${pad('tokens in/out', 26)}${hasCost(cmp) ? ' cost' : ''}`);
   for (const s of [cmp.baseline, cmp.candidate]) {
     const pass = `${s.passed}/${s.total} (${pct(s.passRate)})`;
     const ms = s.avgDurationMs === null ? '-' : String(s.avgDurationMs);
-    const tk = s.tokens ? `${s.tokens.input}/${s.tokens.output}` : '-';
-    lines.push(`${pad(s.variantId, 14)} ${pad(pass, 16)} ${pad(ms, 10)} ${pad(tk, 16)}`);
+    lines.push(`${pad(s.variantId, 14)} ${pad(pass, 16)} ${pad(ms, 10)} ${pad(tokenText(s), 26)}${hasCost(cmp) ? costText(s, currency) : ''}`.replace(/\s+$/, ''));
   }
   lines.push('');
   lines.push(`${pad('task', 20)} ${pad(cmp.baselineId, 12)} ${pad(cmp.candidateId, 12)} change`);
@@ -45,7 +54,12 @@ export function renderHtml(cmp, meta = {}) {
     return `<tr><td class="task">${e(t.taskId)}</td><td>${t.baseline.passed}/${t.baseline.total}</td><td>${t.candidate.passed}/${t.candidate.total}</td><td class="${cls}">${label}</td></tr>`;
   }).join('\n');
   const ms = (s) => (s.avgDurationMs === null ? '—' : `${s.avgDurationMs} ms`);
-  const tk = (s) => (s.tokens ? `${s.tokens.input} / ${s.tokens.output}` : '—');
+  const tk = (s) => (s.tokens ? `${s.tokens.input} / ${s.tokens.output}` + (s.tokens.cacheHit ? ` · cache ${s.tokens.cacheHit}` : '') : '—');
+  const currency = meta.currency || '';
+  const showCost = hasCost(cmp);
+  const costCell = (s) => (s.cost === null || s.cost === undefined ? '—' : `${Number(s.cost).toFixed(4)}${currency ? ' ' + e(currency) : ''}`);
+  const costTh = showCost ? '<th>估算成本</th>' : '';
+  const costTd = (s) => (showCost ? `<td>${costCell(s)}</td>` : '');
   const generated = meta.generatedAt ? new Date(meta.generatedAt).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : '';
   return `<!doctype html>
 <html lang="zh-CN">
@@ -90,10 +104,10 @@ ${rows}
     </tbody>
   </table>
   <table>
-    <thead><tr><th>variant</th><th>平均耗时</th><th>tokens (in / out)</th></tr></thead>
+    <thead><tr><th>variant</th><th>平均耗时</th><th>tokens (in / out)</th>${costTh}</tr></thead>
     <tbody>
-      <tr><td class="task">${e(cmp.baselineId)}</td><td>${e(ms(b))}</td><td>${e(tk(b))}</td></tr>
-      <tr><td class="task">${e(cmp.candidateId)}</td><td>${e(ms(c))}</td><td>${e(tk(c))}</td></tr>
+      <tr><td class="task">${e(cmp.baselineId)}</td><td>${e(ms(b))}</td><td>${e(tk(b))}</td>${costTd(b)}</tr>
+      <tr><td class="task">${e(cmp.candidateId)}</td><td>${e(ms(c))}</td><td>${e(tk(c))}</td>${costTd(c)}</tr>
     </tbody>
   </table>
   <div class="verdict">结论：${e(verdict)}${d !== 0 ? `（通过率 ${d > 0 ? '+' : ''}${d} pts）` : ''}</div>

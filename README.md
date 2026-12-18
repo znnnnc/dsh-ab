@@ -1,5 +1,7 @@
 # dsh-ab
 
+[English](README.en.md) | 中文
+
 **改了 Agent 的 Skill / 预设 / 配置，到底变好了没有？跑一遍 A/B，看一张卡。**
 
 `dsh-ab` 是一个本地 CLI：同一组任务，在两套配置（baseline / candidate）下各跑一遍，用确定性检查判通过率，输出终端对比表 + 单文件 HTML 对比卡。零第三方依赖，不用 LLM 当裁判，不上传数据。
@@ -22,6 +24,16 @@
 
 ## 快速开始
 
+从 npm 使用（已发布到 npm 后）：
+
+```bash
+npx dsh-ab init my-ab
+npx dsh-ab validate my-ab/ab.yaml
+npx dsh-ab run my-ab/ab.yaml
+```
+
+在仓库里直接运行（无需 install）：
+
 ```bash
 # 1) 生成示例配置 ab.yaml 和两个小任务
 node src/cli.js init my-ab
@@ -32,6 +44,10 @@ node src/cli.js validate my-ab/ab.yaml
 # 3) 运行（会真实调用模型，先保持 trials: 1）
 node src/cli.js run my-ab/ab.yaml
 ```
+
+> 还没发布到 npm 之前，请用 `node src/cli.js ...` 的写法。
+
+想要一个「baseline 与 candidate 真的有差别」的可复用示例，见 [`examples/real-ab/`](examples/real-ab/README.md)：同一模型，candidate 的工作区里多一份规格文件（相当于加了一条 Skill），预期 candidate 通过率更高。
 
 运行结束后终端打印对比表并写出 `ab-report.html`（单文件、无外链、无脚本，可直接双击打开或截图分享）。
 
@@ -97,7 +113,7 @@ variants:
 
 - `type: dsh`（默认）：对每个 variant 启动 `dsh --profile <profile> "<prompt>"`。profile 优先级：`variant.profile` → 顶层 `adapter.profile` → `headless`。
   - 找不到 `dsh` 命令时，可用环境变量 `DSH_NODE_EXECUTABLE` + `DSH_INSTALL_DIR` 指定「用该 node 运行 `<DSH_INSTALL_DIR>/lib/bin.js`」；或用 `DSH_AB_DSH_CMD` 直接指定可执行文件路径。
-  - token 仅在 headless 输出里能解析到 `usage` 字段时统计。
+  - token 先从 headless 输出（stdout/stderr）解析 `usage`，解析不到时回退到 DSH 会话日志（见下文「token 与成本」）。
 - `type: command`：平台无关的逃生口。每个 variant 给一条 `command`，作为 shell 命令在临时工作区里执行；prompt 以 `DSH_AB_PROMPT` 环境变量传入（也会替换命令里的 `{prompt}` 占位符），另有 `DSH_AB_TRIAL`、`DSH_AB_VARIANT`、`DSH_AB_WORKSPACE`。任何能改文件的 CLI Agent 都可以这样接进来（退出码非 0 不直接判失败，最终以检查结果为准）。
 
 核心层（YAML 解析、任务/检查、评分与对比、报告）与平台无关，DSH 只是默认 adapter。
@@ -178,6 +194,46 @@ node src/cli.js run my-ab/ab.yaml              # 运行（需先配好 adapter �
 
 每个包生成的 `ab.yaml` 默认是 `dsh` + `headless` 的 baseline / candidate 骨架；把 `variants[1]` 换成你要测的模型、profile、`files`/`env`（注入 Skill、提示词、配置）或 `platform` 即可。`solution/` 是参考解：原始 fixture 必然不能通过全部检查，把 `solution/<任务>/` 覆盖到 fixture 上后应全部通过——这也是各包单测验证的内容。包里 `README.md` 有更详细的说明（`init` 不会复制它，避免覆盖你的目录）。
 
+## token 与成本
+
+每个调用结束后按以下顺序取用量，取到即用，取不到就显示 `-`（不会因缺指标失败）：
+
+1. **headless 输出**（stdout + stderr）：在文本里查找 `usage` 对象（兼容 JSON 整段输出、JSONL 逐行事件、嵌在日志里的 `{...}` 片段）。认得这些字段风格：
+   - 输入：`input_tokens` / `prompt_tokens` / `inputTokens` / `promptTokens`
+   - 输出：`output_tokens` / `completion_tokens` / `outputTokens` / `completionTokens`（只有 `total_tokens` 时用 total − input 推输出）
+   - 缓存命中：`cache_read_input_tokens` / `cache_read_tokens` / `prompt_cache_hit_tokens` / `cached_tokens` / `prompt_tokens_details.cached_tokens` 等
+   - 缓存未命中/写入：`cache_creation_input_tokens` / `prompt_cache_miss_tokens` 等
+   - 多轮事件会累加；`input` 保持厂商原始口径（是否包含缓存命中取决于厂商，不重算）。
+2. **DSH 会话日志**（仅 `adapter.type: dsh`）：调用前记下时间戳，调用后扫描会话目录中修改时间晚于该时刻的 `*.jsonl` / `*.ndjson` / `*.json` / `*.log`（≤ 8 MiB，最多 6 层、40 个文件），取最新一个含 `usage` 的文件。目录按以下优先级确定：
+   - `adapter.sessionDirs`（或 variant 的同名字段）显式指定；
+   - 环境变量 `DSH_AB_SESSIONS_DIR`（多个用系统路径分隔符分隔）；
+   - 都没给时自动探测：`DSH_HOME`、`~/.dsh`、`~/.deepseek-harness`、`~/.config/dsh`、`%APPDATA%/dsh`、`%LOCALAPPDATA%/dsh`、`$XDG_DATA_HOME/dsh`（存在则扫）。
+
+**成本估算**（可选）：在 `ab.yaml` 顶层写 `pricing`，按每 100 万 token 单价计算，报告里标为「估算」：
+
+```yaml
+pricing:
+  input: 2        # 每 1M 输入 token 的价格
+  output: 8       # 每 1M 输出 token 的价格
+  cacheHit: 0.5   # 每 1M 缓存命中 token 的价格；不写则按 input 价
+  currency: CNY   # 仅用于显示
+```
+
+```yaml
+# 也可以只给单个 dsh 调用指定会话目录
+adapter:
+  type: dsh
+  profile: headless
+  sessionDirs:
+    - C:\Users\you\.dsh\sessions
+```
+
+**局限（请先读）**：
+- 字段名按 OpenAI / DeepSeek / Anthropic 等常见 usage 命名做通用解析，**尚未在真实 DSH 会话日志上逐字段核对**；如果你的版本字段名不同，把一份脱敏后的 `usage` 片段提 issue 即可补上。
+- 会话回退是「按时间取最新含 usage 的文件」，同一会话如果多个事件重复写入同一份累计 usage，可能重复计数；能拿到 stdout usage 时优先用 stdout。
+- 成本只是按你填的单价估算，不含缓存/批处理折扣等厂商规则；`input` 口径以厂商为准。
+- 只有 `dsh` adapter 有会话日志回退；`codex` / `claude` / `cursor` 从各自的 JSON 输出里提取，提取不到就显示 `-`。
+
 ## 输出
 
 终端表：
@@ -201,17 +257,19 @@ RESULT: candidate wins (+50 pts)
 ## 测试
 
 ```bash
-node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js
+npm test
+# 等价于：
+node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/packs.test.js tests/usage.test.js
 ```
 
-覆盖：YAML 子集解析、六类检查器与越界防护、聚合/对比结论、终端与 HTML 报告（含转义）、runner 的临时工作区隔离/清理/变体注入/超时与异常路径。测试不调用真实模型。
+覆盖：YAML 子集解析、六类检查器与越界防护、聚合/对比结论、终端与 HTML 报告（含转义）、runner 的临时工作区隔离/清理/变体注入/超时与异常路径、五个 adapter 的命令拼装、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
 
 ## 已知局限
 
 - 这是 0.1 版最小可用实现：**只支持两个 variant**（baseline、candidate），不做显著性检验；小样本下通过率差 1 个任务就可能翻转结论。
 - 检查项是确定性的，适合文件产出类任务；开放式问答质量仍需人工或 LLM 评审。
 - `dsh` adapter 目前只验证到「命令拼装正确」；真实 headless 运行取决于本机 `dsh` 安装、profile 与模型凭据是否就绪。
-- token 统计是尽力而为：解析不到就显示 `—`，不会因缺指标而失败。
+- token 统计是尽力而为：解析不到就显示 `-`，不会因缺指标而失败；DSH 会话日志的字段名与会话目录布局可能随 DSH 版本变化，见「token 与成本」的局限说明。
 - 每次调用都是串行执行，任务多时会比较慢；没有并发控制与断点续跑。
 - 工作区副本由 fixture 整目录复制而来，fixture 里有大文件会拖慢启动。
 

@@ -1,0 +1,56 @@
+# 真实差异对比示例：同一模型、同一任务 —— baseline 只拿到任务描述（无规格），
+# candidate 的工作区里多了一份 HINTS.md（规格说明，相当于一条 Skill / 提示词补充）。
+# 运行前请确认 dsh 可用且已配置模型凭据（见仓库 README「快速开始」）。
+#
+#   node src/cli.js validate examples/real-ab/ab.yaml
+#   node src/cli.js run examples/real-ab/ab.yaml
+
+adapter:
+  type: dsh
+  profile: headless
+  # 会话日志目录（自动探测失败时手动指定一个或多个；也可用环境变量 DSH_AB_SESSIONS_DIR）
+  # sessionDirs:
+  #   - C:\Users\you\.dsh\sessions
+
+# 可选：按每 1M token 单价估算成本（chinese yuan；请改成你所测模型的实际单价）
+pricing:
+  input: 2
+  output: 8
+  cacheHit: 0.5
+  currency: CNY
+
+trials: 1
+timeoutMs: 180000
+
+tasks:
+  - id: query-parser
+    prompt: "实现 parse.js 里的 parseQuery，把 URL 查询串解析成对象，并让 `node test.js` 全部通过。如果工作区里有 HINTS.md，请先完整阅读并严格按其中的规格实现。只修改 parse.js，不要修改 test.js。"
+    fixture: fixtures/query-parser
+    checks:
+      - type: exit_code
+        command: "node test.js"
+        equals: 0
+
+variants:
+  - id: no-spec
+    profile: headless
+  - id: with-spec
+    profile: headless
+    env:
+      DSH_AB_VARIANT: candidate
+    files:
+      - path: HINTS.md
+        content: |
+          parseQuery 实现规格（HINTS.md）
+
+          实现 `parse.js` 导出的 `parseQuery(qs)`：把 URL 查询串解析成普通对象。
+
+          规则：
+          1. 开头可选的 `?` 忽略；空串或只有 `?` 时返回空对象 `{}`。
+          2. 用 `&` 分隔键值对；没有 `=` 的键（如 `flag`）值为空字符串 `''`；`empty=` 同样得到 `''`。
+          3. 键和值都做 `decodeURIComponent` 解码；解码前先把 `+` 替换为空格
+             （`name=hello+world` → `'hello world'`，`city=%E5%8C%97%E4%BA%AC` → `'北京'`）。
+          4. 同一个键出现多次时：第一次是字符串，第二次起该键变为数组，按出现顺序收集
+             （`tag=js&tag=ts` → `['js', 'ts']`）。
+          5. 忽略空段（例如 `a=1&&b=2`）。
+          6. 只修改 `parse.js`，不要改 `test.js`。

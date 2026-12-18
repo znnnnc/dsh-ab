@@ -1,5 +1,7 @@
 // Pure aggregation: results -> per-variant summary -> baseline/candidate comparison.
 
+import { estimateCost } from './usage.js';
+
 export function summarize(results, config) {
   const variants = (config.variants || []).map((v) => v.id);
   const tasks = (config.tasks || []).map((t) => t.id);
@@ -9,18 +11,29 @@ export function summarize(results, config) {
     const passed = rows.filter((r) => r.passed).length;
     const durs = rows.map((r) => r.durationMs).filter((n) => typeof n === 'number');
     const tokenRows = rows.filter((r) => r.tokens && typeof r.tokens === 'object');
-    const tokens = tokenRows.length
-      ? tokenRows.reduce((a, r) => ({
-          input: a.input + (Number(r.tokens.input) || 0),
-          output: a.output + (Number(r.tokens.output) || 0),
-        }), { input: 0, output: 0 })
-      : null;
+    let tokens = null;
+    if (tokenRows.length) {
+      const acc = { input: 0, output: 0, cacheHit: 0, cacheMiss: 0, total: 0, turns: 0 };
+      for (const r of tokenRows) {
+        acc.input += Number(r.tokens.input) || 0;
+        acc.output += Number(r.tokens.output) || 0;
+        acc.cacheHit += Number(r.tokens.cacheHit) || 0;
+        acc.cacheMiss += Number(r.tokens.cacheMiss) || 0;
+        acc.total += Number(r.tokens.total) || 0;
+        acc.turns += Number(r.tokens.turns) || 0;
+      }
+      tokens = { input: acc.input, output: acc.output };
+      if (acc.cacheHit) tokens.cacheHit = acc.cacheHit;
+      if (acc.cacheMiss) tokens.cacheMiss = acc.cacheMiss;
+      if (acc.total) tokens.total = acc.total;
+      if (acc.turns) tokens.turns = acc.turns;
+    }
     const perTask = {};
     for (const tid of tasks) {
       const tr = rows.filter((r) => r.taskId === tid);
       perTask[tid] = { passed: tr.filter((r) => r.passed).length, total: tr.length };
     }
-    out[vid] = {
+    const summary = {
       variantId: vid,
       total: rows.length,
       passed,
@@ -29,6 +42,16 @@ export function summarize(results, config) {
       tokens,
       perTask,
     };
+    if (config.pricing && tokenRows.length) {
+      let cost = 0;
+      let known = false;
+      for (const r of tokenRows) {
+        const c = estimateCost(r.tokens, config.pricing);
+        if (c !== null) { cost += c; known = true; }
+      }
+      if (known) summary.cost = Math.round(cost * 1e6) / 1e6;
+    }
+    out[vid] = summary;
   }
   return out;
 }
