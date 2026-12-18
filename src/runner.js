@@ -14,6 +14,16 @@ export function normalizeConfig(config) {
   }
   for (const v of variants) if (!v || !v.id) throw new Error('each variant needs an id');
   if (variants[0].id === variants[1].id) throw new Error('variants need distinct ids');
+  const PLATFORMS = ['dsh', 'codex', 'claude', 'cursor', 'command'];
+  const withPlatform = variants.filter((v) => v.platform);
+  if (withPlatform.length && withPlatform.length !== variants.length) {
+    throw new Error(`variant "${variants.find((v) => !v.platform).id}": 一旦有 variant 写了 platform，每个 variant 都必须写 platform`);
+  }
+  for (const v of variants) {
+    if (v.platform && !PLATFORMS.includes(v.platform)) {
+      throw new Error(`variant ${v.id}: unknown platform "${v.platform}" (supported: ${PLATFORMS.join(', ')})`);
+    }
+  }
   const trials = Number(config.trials) > 0 ? Math.floor(Number(config.trials)) : 1;
   return {
     adapter: config.adapter || { type: 'dsh', profile: 'headless' },

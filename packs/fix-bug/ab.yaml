@@ -1,0 +1,27 @@
+# 任务包：代码修复。fixture 是一个带 bug 的小程序，改到检查全部通过为止。
+# 用法: node src/cli.js init --pack fix-bug my-fix-ab
+adapter:
+  type: dsh
+  profile: headless
+trials: 1
+timeoutMs: 180000
+tasks:
+  - id: sum-range-fix
+    prompt: "修复 math.js 中的 bug：sumRange(a, b) 应返回闭区间 [a, b] 内所有整数之和；当前 `node test.js` 未通过。只修改 math.js，使 `node test.js` 和闭区间边界用例都通过。"
+    fixture: fixtures/sum-range
+    checks:
+      - type: exit_code
+        command: "node test.js"
+        equals: 0
+      - type: exit_code
+        command: "node -e \"const {sumRange}=require('./math.js'); if(sumRange(3,3)!==3||sumRange(-2,2)!==0||sumRange(1,4)!==10||sumRange(5,1)!==0) process.exit(1)\""
+        equals: 0
+variants:
+  - id: baseline
+    profile: headless
+  - id: candidate
+    profile: headless
+    env: { DSH_AB_VARIANT: candidate }
+    files:
+      - path: .dsh-ab/variant.md
+        content: "candidate variant marker（把它换成你要测的 Skill / 提示词 / 模型配置）"

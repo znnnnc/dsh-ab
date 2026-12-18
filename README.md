@@ -81,12 +81,102 @@ variants:
 
 ### 平台适配器
 
+`adapter.type` 可选 `dsh`（默认）、`codex`、`claude`、`cursor`、`command`。前三个是内置的 CLI Agent 适配器，默认调用各工具的非交互模式：
+
+| type | 默认命令（argv） | 模型参数 | 命令覆盖环境变量 |
+|---|---|---|---|
+| `codex` | `codex exec --full-auto --skip-git-repo-check --json "<prompt>"` | `-m <model>` | `DSH_AB_CODEX_CMD` |
+| `claude` | `claude -p "<prompt>" --permission-mode acceptEdits --output-format json` | `--model <model>` | `DSH_AB_CLAUDE_CMD` |
+| `cursor` | `cursor-agent -p "<prompt>" --force --output-format json` | `--model <model>` | `DSH_AB_CURSOR_CMD` |
+
+- prompt 始终是单个 argv 元素，不经过 shell 拼接（POSIX 直接 spawn；Windows 下经 `cmd` 并逐个加引号）。
+- 每个 variant 可单独覆盖：`model`（或顶层 `adapter.model`）→ 自动追加对应模型参数；`command`（可执行文件路径）；`args`（完整替换默认参数数组，支持 `{prompt}`、`{cwd}`、`{model}` 占位符，不含 `{prompt}` 时 prompt 追加在末尾）。
+- 工具不在 PATH、或想换成自己的封装脚本时，用上表的环境变量或 `command` 指定绝对路径。
+- `--full-auto` / `acceptEdits` / `--force` 让 Agent 在**临时工作区副本**里无需交互即可改文件；这些副本每次运行后即删除。
+- 这三个 adapter 的命令与参数按各 CLI 的公开文档编写，**尚未在装有对应 CLI 的机器上实跑**（本仓库开发环境没有它们）；参数有出入时用 `args` 覆盖即可，不需要改代码。
+
 - `type: dsh`（默认）：对每个 variant 启动 `dsh --profile <profile> "<prompt>"`。profile 优先级：`variant.profile` → 顶层 `adapter.profile` → `headless`。
   - 找不到 `dsh` 命令时，可用环境变量 `DSH_NODE_EXECUTABLE` + `DSH_INSTALL_DIR` 指定「用该 node 运行 `<DSH_INSTALL_DIR>/lib/bin.js`」；或用 `DSH_AB_DSH_CMD` 直接指定可执行文件路径。
   - token 仅在 headless 输出里能解析到 `usage` 字段时统计。
 - `type: command`：平台无关的逃生口。每个 variant 给一条 `command`，作为 shell 命令在临时工作区里执行；prompt 以 `DSH_AB_PROMPT` 环境变量传入（也会替换命令里的 `{prompt}` 占位符），另有 `DSH_AB_TRIAL`、`DSH_AB_VARIANT`、`DSH_AB_WORKSPACE`。任何能改文件的 CLI Agent 都可以这样接进来（退出码非 0 不直接判失败，最终以检查结果为准）。
 
-核心层（YAML 解析、任务/检查、评分与对比、报告）与平台无关，DSH 只是目前的默认 adapter。
+核心层（YAML 解析、任务/检查、评分与对比、报告）与平台无关，DSH 只是默认 adapter。
+
+## 示例：比两个模型
+
+同一个任务、同一个平台，只换模型或 profile。下面用 `claude` adapter 比两个模型（prompt 里的 `{prompt}` 由任务自动填入，不用手写）：
+
+```yaml
+adapter:
+  type: claude
+trials: 3
+tasks:
+  - id: json-version
+    prompt: "在 input.json 中把 version 字段从 1.0.0 改成 2.0.0，并把结果写到 out/result.json（保持 JSON 格式，其他字段不变）。"
+    fixture: fixtures/json-task
+    checks:
+      - type: file_exists
+        path: out/result.json
+      - type: json_field
+        path: out/result.json
+        field: version
+        equals: "2.0.0"
+variants:
+  - id: baseline
+    model: claude-sonnet-4-5
+  - id: candidate
+    model: claude-opus-4-1
+```
+
+`baseline` 跑 `claude -p "<prompt>" --permission-mode acceptEdits --output-format json --model claude-sonnet-4-5`，`candidate` 只把 `--model` 换成另一个；任务、检查、报告全部共用。报告的通过率差、耗时、token 就是「同一个任务下两个模型谁更稳、更贵」的答案。`trials: 3` 表示每个任务每边跑 3 次，减少偶然性（仍然不做显著性检验）。
+
+## 示例：跨平台比
+
+两个 variant 可以跑在完全不同的工具上。例如 A 边用 DSH（某套 Skill），B 边用 Codex，甚至两边模型都不同：
+
+```yaml
+# 两边用同一个任务包；每个 variant 指定自己的平台/模型/参数
+adapter:
+  type: command           # 顶层类型仅作占位，variant 的 platform 字段优先
+tasks:
+  - id: sum-range-fix
+    prompt: "修复 math.js 中的 bug：sumRange(a, b) 应返回闭区间 [a, b] 内所有整数之和；当前 `node test.js` 未通过。只修改 math.js，使 `node test.js` 和闭区间边界用例都通过。"
+    fixture: fixtures/sum-range
+    checks:
+      - type: exit_code
+        command: "node test.js"
+        equals: 0
+variants:
+  - id: baseline
+    platform: dsh
+    profile: headless
+  - id: candidate
+    platform: codex
+    model: gpt-5-codex
+```
+
+每个 variant 都可以写 `platform`（`dsh` | `codex` | `claude` | `cursor` | `command`），此时顶层 `adapter` 只提供各平台的公共默认值（`model`、`args`、`command` 等）。上例 baseline 走 `dsh --profile headless`，candidate 走 `codex exec --full-auto --skip-git-repo-check --json -m gpt-5-codex`，两边跑同一套检查，报告直接给出通过率差。
+
+> `platform` 的 `command` / `args` 同样适用：`variant.command` 指定可执行文件，`variant.args` 覆盖该平台的参数数组。
+
+## 内置任务包（packs/）
+
+不用自己从零写任务：三个开箱即用的任务包，各含 `ab.yaml` 模板、fixture 和参考解 `solution/`。
+
+| 包 | 场景 | 检查 |
+|---|---|---|
+| `fix-bug` | 修一个 off-by-one 的 JS bug，让测试通过 | `exit_code` 跑 `node test.js` + 闭区间边界用例 |
+| `json-extract` | 从中文订单文本抽字段成 JSON（中文、数值类型、条目计数） | `file_exists` + 7 个 `json_field` |
+| `skill-fix` | 把没写完的 `SKILL.md` 补全成可用 Skill | frontmatter、三个必需小节、编号步骤、无 TODO |
+
+```bash
+node src/cli.js packs                          # 列出内置任务包
+node src/cli.js init --pack fix-bug my-ab      # 生成 ab.yaml + fixtures/ + solution/
+node src/cli.js validate my-ab/ab.yaml         # 校验（不调用模型）
+node src/cli.js run my-ab/ab.yaml              # 运行（需先配好 adapter 与凭据）
+```
+
+每个包生成的 `ab.yaml` 默认是 `dsh` + `headless` 的 baseline / candidate 骨架；把 `variants[1]` 换成你要测的模型、profile、`files`/`env`（注入 Skill、提示词、配置）或 `platform` 即可。`solution/` 是参考解：原始 fixture 必然不能通过全部检查，把 `solution/<任务>/` 覆盖到 fixture 上后应全部通过——这也是各包单测验证的内容。包里 `README.md` 有更详细的说明（`init` 不会复制它，避免覆盖你的目录）。
 
 ## 输出
 

@@ -1,0 +1,47 @@
+# 任务包：结构化抽取。从一张中文订单文本里抽出字段写成 JSON。
+# 用法: node src/cli.js init --pack json-extract my-json-ab
+adapter:
+  type: dsh
+  profile: headless
+trials: 1
+timeoutMs: 180000
+tasks:
+  - id: order-to-json
+    prompt: "读取 inbox/order.txt，把订单信息抽取成合法 JSON 写入 out/order.json，字段为 orderId（字符串）、vendor（字符串，不含“供应商：”前缀）、date（YYYY-MM-DD 字符串）、currency（字符串）、total（数字，含运费合计）、itemCount（数字，明细条目数，不含运费）。必须用 UTF-8 编码，中文不转义也可以。"
+    fixture: fixtures/order
+    checks:
+      - type: file_exists
+        path: out/order.json
+      - type: json_field
+        path: out/order.json
+        field: orderId
+        equals: "A-2041"
+      - type: json_field
+        path: out/order.json
+        field: vendor
+        equals: "星河文具"
+      - type: json_field
+        path: out/order.json
+        field: date
+        equals: "2026-11-03"
+      - type: json_field
+        path: out/order.json
+        field: currency
+        equals: "CNY"
+      - type: json_field
+        path: out/order.json
+        field: total
+        equals: 211
+      - type: json_field
+        path: out/order.json
+        field: itemCount
+        equals: 3
+variants:
+  - id: baseline
+    profile: headless
+  - id: candidate
+    profile: headless
+    env: { DSH_AB_VARIANT: candidate }
+    files:
+      - path: .dsh-ab/variant.md
+        content: "candidate variant marker（把它换成你要测的 Skill / 提示词 / 模型配置）"

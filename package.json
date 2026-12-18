@@ -11,12 +11,14 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js",
+    "test": "node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/packs.test.js",
     "demo": "node src/cli.js run template/ab.yaml"
   },
   "files": [
     "src",
     "template",
+    "packs",
+    "examples",
     "README.md",
     "LICENSE"
   ]

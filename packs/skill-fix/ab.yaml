@@ -1,0 +1,45 @@
+# 任务包：改 Skill。fixture 里是一份没写完的 SKILL.md，把它补成可用的 Skill。
+# 用法: node src/cli.js init --pack skill-fix my-skill-ab
+adapter:
+  type: dsh
+  profile: headless
+trials: 1
+timeoutMs: 180000
+tasks:
+  - id: complete-weekly-report-skill
+    prompt: "把 skills/weekly-report/SKILL.md 补全为一个可用的 Skill：保留 YAML frontmatter 里的 name: weekly-report，把 description 写成一句说明「何时使用这个 Skill」（不超过 1024 字符）；正文必须包含 `## When to use`、`## Steps`、`## Output` 三个二级标题，Steps 下至少 3 个编号步骤，并删掉文件里所有 TODO。只改这一个文件。"
+    fixture: fixtures/weekly-report
+    checks:
+      - type: file_exists
+        path: skills/weekly-report/SKILL.md
+      - type: contains
+        path: skills/weekly-report/SKILL.md
+        text: "name: weekly-report"
+      - type: regex
+        path: skills/weekly-report/SKILL.md
+        pattern: '^## When to use\s*$'
+        flags: m
+      - type: regex
+        path: skills/weekly-report/SKILL.md
+        pattern: '^## Steps\s*$'
+        flags: m
+      - type: regex
+        path: skills/weekly-report/SKILL.md
+        pattern: '^## Output\s*$'
+        flags: m
+      - type: regex
+        path: skills/weekly-report/SKILL.md
+        pattern: '^\s*\d+\.\s+\S'
+        flags: m
+      - type: not_contains
+        path: skills/weekly-report/SKILL.md
+        text: "TODO"
+variants:
+  - id: baseline
+    profile: headless
+  - id: candidate
+    profile: headless
+    env: { DSH_AB_VARIANT: candidate }
+    files:
+      - path: .dsh-ab/variant.md
+        content: "candidate variant marker（把它换成你要测的 Skill / 提示词 / 模型配置）"

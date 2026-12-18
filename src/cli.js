@@ -10,15 +10,21 @@ import { formatText, renderHtml } from './report.js';
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const HELP = `dsh-ab — 给 agent 的 Skill / 预设 / 配置做 A/B 对比的本地 CLI
+const PACKS_DIR = path.join(PKG_DIR, 'packs');
+
+const HELP = `dsh-ab — 给 agent 的 Skill / 预设 / 配置 / 模型做 A/B 对比的本地 CLI
 
 用法:
   dsh-ab init [dir]             在当前目录（或 dir）生成示例 ab.yaml 和 fixtures
+  dsh-ab init --pack <name> [dir]
+                                生成指定任务包（ab.yaml + fixtures + solution）
+  dsh-ab packs                  列出内置任务包
   dsh-ab run [ab.yaml] [--out report.html]
                                 运行 A/B，打印终端表并写出单文件 HTML 对比卡
   dsh-ab validate [ab.yaml]     只解析并校验配置，不调用模型
   dsh-ab help
 
+adapter.type: dsh（默认）| codex | claude | cursor | command
 配置见 template/ab.yaml 与 README.md。每个 task × variant × trial 会启动一个新的
 headless agent 进程，工作区是该 task 的 fixture 的临时副本。`;
 
@@ -27,23 +33,60 @@ function fail(msg) {
   process.exit(1);
 }
 
-function cmdInit(dirArg) {
+function listPacks() {
+  if (!fs.existsSync(PACKS_DIR)) return [];
+  return fs.readdirSync(PACKS_DIR, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && fs.existsSync(path.join(PACKS_DIR, d.name, 'ab.yaml')))
+    .map((d) => {
+      let desc = '';
+      const readme = path.join(PACKS_DIR, d.name, 'README.md');
+      if (fs.existsSync(readme)) {
+        const first = fs.readFileSync(readme, 'utf8').split(/\r?\n/)[0] || '';
+        desc = first.replace(/^#\s*/, '').replace(/^[^—]+—\s*/, '');
+      }
+      return { name: d.name, desc };
+    });
+}
+
+function walkFiles(root, rel = '') {
+  const out = [];
+  for (const entry of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+    const r = rel ? rel + '/' + entry.name : entry.name;
+    if (entry.isDirectory()) out.push(...walkFiles(root, r));
+    else out.push(r);
+  }
+  return out;
+}
+
+function cmdPacks() {
+  const packs = listPacks();
+  if (!packs.length) { console.log('（没有内置任务包）'); return; }
+  console.log('内置任务包（dsh-ab init --pack <name> <dir>）：');
+  for (const p of packs) console.log(`  ${p.name.padEnd(14)} ${p.desc}`);
+  console.log('每个包里的 solution/ 是该任务的一个参考解，可用来核对检查项。');
+}
+
+function cmdInit(dirArg, packName) {
+  const src = packName ? path.join(PACKS_DIR, packName) : path.join(PKG_DIR, 'template');
+  if (packName && !fs.existsSync(path.join(src, 'ab.yaml'))) {
+    fail(`没有任务包 "${packName}"。可用：${listPacks().map((p) => p.name).join(', ') || '（无）'}`);
+  }
+  if (!fs.existsSync(src)) fail('template directory missing: ' + src);
   const dir = path.resolve(dirArg || '.');
-  const tpl = path.join(PKG_DIR, 'template');
-  if (!fs.existsSync(tpl)) fail('template directory missing: ' + tpl);
   fs.mkdirSync(dir, { recursive: true });
   const copied = [];
-  for (const rel of ['ab.yaml', 'fixtures/json-task/input.json', 'fixtures/text-task/notes.txt']) {
-    const src = path.join(tpl, rel);
+  for (const rel of walkFiles(src)) {
+    if (packName && rel === 'README.md') continue;
     const dest = path.join(dir, rel);
     if (fs.existsSync(dest)) { console.log('skip (exists): ' + rel); continue; }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(src, dest);
+    fs.copyFileSync(path.join(src, rel), dest);
     copied.push(rel);
   }
-  console.log(`dsh-ab init: 已写入 ${dir}`);
+  console.log(`dsh-ab init${packName ? ' --pack ' + packName : ''}: 已写入 ${dir}`);
   for (const c of copied) console.log('  + ' + c);
   if (!copied.length) console.log('  （没有文件被改动）');
+  if (packName) console.log(`包说明: packs/${packName}/README.md（仓库内）；solution/ 是参考解，不属于运行必需。`);
   console.log('下一步: 编辑 ab.yaml 里的任务和 candidate 配置，然后运行 dsh-ab run ab.yaml');
 }
 
@@ -61,7 +104,7 @@ function cmdValidate(configPath) {
   try { cfg = normalizeConfig(config); } catch (e) { fail('配置有误: ' + e.message); }
   console.log(`OK: ${abs}`);
   console.log(`adapter: ${cfg.adapter.type}${cfg.adapter.profile ? ' (profile ' + cfg.adapter.profile + ')' : ''}`);
-  console.log(`variants: ${cfg.variants.map((v) => v.id).join(' vs ')}`);
+  console.log(`variants: ${cfg.variants.map((v) => `${v.id}${v.platform ? '[' + v.platform + (v.model ? ':' + v.model : '') + ']' : ''}`).join(' vs ')}`);
   console.log(`trials: ${cfg.trials}, timeoutMs: ${cfg.timeoutMs}`);
   for (const t of cfg.tasks) {
     const count = Array.isArray(t.checks) ? t.checks.length : 0;
@@ -76,7 +119,7 @@ async function cmdRun(configPath, outPath) {
   let cfg;
   try { cfg = normalizeConfig(config); } catch (e) { fail('配置有误: ' + e.message); }
   let adapter;
-  try { adapter = createAdapter(cfg.adapter); } catch (e) { fail(e.message); }
+  try { adapter = createAdapter(cfg.adapter, cfg); } catch (e) { fail(e.message); }
   const total = cfg.tasks.length * cfg.variants.length * cfg.trials;
   console.log(`dsh-ab run: ${cfg.tasks.length} task × ${cfg.variants.length} variant × ${cfg.trials} trial = ${total} 次调用（adapter: ${adapter.name}）`);
   let n = 0;
@@ -112,8 +155,17 @@ const args = process.argv.slice(2);
 const cmd = args[0] || 'help';
 if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
   console.log(HELP);
+} else if (cmd === 'packs') {
+  cmdPacks();
 } else if (cmd === 'init') {
-  cmdInit(args[1]);
+  let pack;
+  const rest = [];
+  for (let k = 1; k < args.length; k++) {
+    if (args[k] === '--pack') { pack = args[++k]; continue; }
+    rest.push(args[k]);
+  }
+  if (pack === undefined && args.includes('--pack')) fail('--pack 后面需要任务包名字（dsh-ab packs 查看）');
+  cmdInit(rest[0], pack);
 } else if (cmd === 'validate') {
   cmdValidate(args[1]);
 } else if (cmd === 'run') {
