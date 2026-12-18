@@ -1,0 +1,87 @@
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+
+function resolveDsh(env) {
+  if (env.DSH_AB_DSH_CMD) return { cmd: env.DSH_AB_DSH_CMD, prefix: [], shell: false };
+  if (env.DSH_NODE_EXECUTABLE && env.DSH_INSTALL_DIR) {
+    return {
+      cmd: env.DSH_NODE_EXECUTABLE,
+      prefix: [path.join(env.DSH_INSTALL_DIR, 'lib', 'bin.js')],
+      electron: true,
+      shell: false,
+    };
+  }
+  return { cmd: process.platform === 'win32' ? 'dsh.cmd' : 'dsh', prefix: [], shell: process.platform === 'win32' };
+}
+
+function quoteArg(s) {
+  const str = String(s);
+  if (process.platform === 'win32') return '"' + str.replace(/"/g, '\\"') + '"';
+  return "'" + str.replace(/'/g, "'\\''") + "'";
+}
+
+const USAGE_KEYS = ['input_tokens', 'output_tokens', 'prompt_tokens', 'completion_tokens', 'inputTokens', 'outputTokens'];
+
+export function extractTokens(text) {
+  let input = 0;
+  let output = 0;
+  let found = false;
+  for (const line of String(text).split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s.startsWith('{') || !s.endsWith('}')) continue;
+    let obj;
+    try { obj = JSON.parse(s); } catch { continue; }
+    const candidates = [obj.usage, obj.tokens, obj.result && obj.result.usage, obj.data && obj.data.usage];
+    for (const u of candidates) {
+      if (!u || typeof u !== 'object') continue;
+      if (!USAGE_KEYS.some((k) => k in u)) continue;
+      input += Number(u.input_tokens ?? u.prompt_tokens ?? u.inputTokens ?? 0) || 0;
+      output += Number(u.output_tokens ?? u.completion_tokens ?? u.outputTokens ?? 0) || 0;
+      found = true;
+    }
+  }
+  return found ? { input, output } : null;
+}
+
+export function createDshAdapter({ profile } = {}) {
+  return {
+    name: 'dsh',
+    run({ prompt, cwd, variant, trial, env, timeoutMs }) {
+      const r = resolveDsh(env);
+      const targetProfile = variant.profile || profile || 'headless';
+      const argv = [...r.prefix, '--profile', targetProfile, prompt];
+      const childEnv = { ...env };
+      if (r.electron) childEnv.ELECTRON_RUN_AS_NODE = '1';
+      return new Promise((resolve) => {
+        const started = Date.now();
+        let child;
+        try {
+          child = r.shell
+            ? spawn([r.cmd, ...argv].map(quoteArg).join(' '), { cwd, env: childEnv, shell: true, windowsHide: true })
+            : spawn(r.cmd, argv, { cwd, env: childEnv, windowsHide: true });
+        } catch (e) {
+          resolve({ exitCode: null, stdout: '', stderr: String(e.message || e), durationMs: Date.now() - started, tokens: null });
+          return;
+        }
+        let stdout = '';
+        let stderr = '';
+        let timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* ignore */ } }, timeoutMs);
+        child.stdout.on('data', (d) => { stdout += d; });
+        child.stderr.on('data', (d) => { stderr += d; });
+        const done = (code) => {
+          clearTimeout(timer);
+          resolve({
+            exitCode: timedOut ? null : code,
+            stdout,
+            stderr: timedOut ? stderr + '\n[dsh-ab] timed out' : stderr,
+            durationMs: Date.now() - started,
+            tokens: extractTokens(stdout + '\n' + stderr),
+          });
+        };
+        child.on('error', (e) => { clearTimeout(timer); resolve({ exitCode: null, stdout, stderr: stderr + String(e.message || e), durationMs: Date.now() - started, tokens: null }); });
+        child.on('close', done);
+      });
+    },
+  };
+}

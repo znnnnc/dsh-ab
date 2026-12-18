@@ -1,0 +1,40 @@
+# 零模型调用的端到端示例：用 command adapter 模拟一个「什么也不做的 baseline」和
+# 一个「真的把结果写出来」的 candidate，用来验证 检查 → 聚合成对 → 报告 的整条链路。
+# 运行（需要 PATH 里有 node）：
+#   node src/cli.js run examples/command-demo/ab.yaml
+adapter:
+  type: command
+trials: 1
+timeoutMs: 30000
+tasks:
+  - id: json-version
+    prompt: "在 input.json 中把 version 字段从 1.0.0 改成 2.0.0，并把结果写到 out/result.json（保持 JSON 格式，其他字段不变）。"
+    fixture: fixtures/json-task
+    checks:
+      - type: file_exists
+        path: out/result.json
+      - type: json_field
+        path: out/result.json
+        field: version
+        equals: "2.0.0"
+      - type: json_field
+        path: out/result.json
+        field: name
+        equals: "demo"
+  - id: todo-to-done
+    prompt: "把 notes.txt 里的 TODO 改成 DONE，并把结果写到 out/notes.txt。"
+    fixture: fixtures/text-task
+    checks:
+      - type: file_exists
+        path: out/notes.txt
+      - type: contains
+        path: out/notes.txt
+        text: "DONE: ship v1"
+      - type: not_contains
+        path: out/notes.txt
+        text: "TODO"
+variants:
+  - id: baseline
+    command: 'echo "simulated baseline: does nothing"'
+  - id: candidate
+    command: 'node write.js'
