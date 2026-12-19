@@ -1,0 +1,42 @@
+# 真实 DSH 对比示例：加一条 Skill 有没有用。
+# 运行前先看 README：不要用隔离 DSH_HOME + deepseek-account；用真实已登录 home + deepseek-official。
+adapter:
+  type: dsh
+  profile: ab-headless
+trials: 1
+timeoutMs: 180000
+tasks:
+  - id: format-bytes
+    prompt: >-
+      实现 format.js 里的 formatBytes(n)，把字节数（非负整数）格式化成人类可读的字符串
+      （例如 1024 字节该显示成什么）。如果项目里能找到相关的 Skill 规范，请先读取并严格遵循；
+      不要新增依赖，保持 format.js 的导出名不变。
+    fixture: fixtures/format-bytes
+    hiddenTests:
+      - hidden/format-bytes/test.js
+    checks:
+      - type: file_exists
+        path: format.js
+      - type: exit_code
+        command: "node test.js"
+        equals: 0
+variants:
+  - id: baseline
+  - id: candidate
+    files:
+      - path: .dsh/skills/ab-skill/SKILL.md
+        content: |
+          ---
+          name: ab-skill
+          description: Team conventions for formatting byte sizes in JavaScript modules. Use when implementing or reviewing formatBytes(n).
+          ---
+
+          # Byte formatting conventions
+
+          When implementing `formatBytes(n)` in this repository:
+
+          - Use binary units with base 1024, named exactly `B`, `KiB`, `MiB`, `GiB`, `TiB`. Never use 1000-based units or `KB` / `MB`.
+          - For values below 1024: return `<integer> B` with no decimal point (for example `0 B`, `1023 B`).
+          - For 1024 and above: divide by 1024 repeatedly until the value is below 1024, cap at `TiB`, round to one decimal with `Math.round(x * 10) / 10`, and always keep the decimal digit (for example `1.0 KiB`, `1.5 KiB`, `117.7 MiB`, `2.0 TiB`).
+          - Negative numbers, `NaN`, and `Infinity` throw a `RangeError`.
+          - Keep the named export `formatBytes` in `format.js`; do not add dependencies.

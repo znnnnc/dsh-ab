@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import path from 'node:path';
 import { collectSessionTokens, resolveSessionRoots } from '../usage.js';
-import { preflightDsh, formatPreflight } from '../preflight.js';
+import { preflightDsh, formatPreflight, ensureAutoDshHome } from '../preflight.js';
+import { resolveDshCli } from '../dsh-cli.js';
 
 function killChildTree(child) {
   if (!child) return;
@@ -14,19 +14,6 @@ function killChildTree(child) {
   try { child.kill('SIGTERM'); } catch { /* already gone */ }
   const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } }, 1500);
   if (timer.unref) timer.unref();
-}
-
-function resolveDsh(env) {
-  if (env.DSH_AB_DSH_CMD) return { cmd: env.DSH_AB_DSH_CMD, prefix: [], shell: false };
-  if (env.DSH_NODE_EXECUTABLE && env.DSH_INSTALL_DIR) {
-    return {
-      cmd: env.DSH_NODE_EXECUTABLE,
-      prefix: [path.join(env.DSH_INSTALL_DIR, 'lib', 'bin.js')],
-      electron: true,
-      shell: false,
-    };
-  }
-  return { cmd: process.platform === 'win32' ? 'dsh.cmd' : 'dsh', prefix: [], shell: process.platform === 'win32' };
 }
 
 function quoteArg(s) {
@@ -83,17 +70,27 @@ export function extractSessionId(stdout) {
   return null;
 }
 
-export function createDshAdapter({ profile, sessionDirs } = {}) {
+export function createDshAdapter({ profile, sessionDirs, configDir } = {}) {
   let sessionId = null;
   return {
     name: 'dsh',
     run({ prompt, cwd, variant, trial, env, timeoutMs, turn = 0, turns = null }) {
-      const r = resolveDsh(env);
+      const childEnv = { ...env };
+      if (configDir) {
+        const auto = ensureAutoDshHome(configDir, childEnv);
+        if (auto.active) childEnv.DSH_HOME = auto.home;
+      }
       const targetProfile = variant.profile || profile || 'headless';
-      const pre = preflightDsh({ profile: targetProfile, env });
+      const pre = preflightDsh({ profile: targetProfile, env: childEnv });
       if (!pre.ok) {
         return Promise.resolve({
           exitCode: null, stdout: '', stderr: '[dsh-ab] 预检失败：' + formatPreflight(pre), durationMs: 0, tokens: null,
+        });
+      }
+      const r = resolveDshCli(childEnv);
+      if (!r.found) {
+        return Promise.resolve({
+          exitCode: null, stdout: '', stderr: '[dsh-ab] ' + r.hint, durationMs: 0, tokens: null,
         });
       }
       const multi = Array.isArray(turns) && turns.length > 1;
@@ -109,7 +106,6 @@ export function createDshAdapter({ profile, sessionDirs } = {}) {
         ...(multi ? ['--json'] : []),
         prompt,
       ];
-      const childEnv = { ...env };
       if (r.electron) childEnv.ELECTRON_RUN_AS_NODE = '1';
       return new Promise((resolve) => {
         const started = Date.now();

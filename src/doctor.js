@@ -5,50 +5,24 @@ import { DEFAULT_BIN, ENV_CMD } from './adapters/cli-agents.js';
 import { parseYaml } from './yaml.js';
 import { normalizeConfig } from './runner.js';
 import { preflightDsh } from './preflight.js';
+import { findOnPath, resolveDshCli } from './dsh-cli.js';
+
+export { findOnPath };
 
 export const MIN_NODE_MAJOR = 22;
 export const AGENT_CLIS = ['dsh', 'codex', 'claude', 'cursor'];
 
 const HINTS = {
-  dsh: 'DSH (DeepSeek Harness) 不在 PATH 上：可在真实运行环境里设置 DSH_NODE_EXECUTABLE 和 DSH_INSTALL_DIR，或设置 DSH_AB_DSH_CMD 指向可执行文件；只做零成本 demo 可以忽略。',
   codex: 'Codex CLI 不在 PATH 上：安装并登录 codex，或设置 DSH_AB_CODEX_CMD 指向它的可执行文件；只做零成本 demo 可以忽略。',
   claude: 'Claude Code CLI 不在 PATH 上：安装并登录 claude，或设置 DSH_AB_CLAUDE_CMD；只做零成本 demo 可以忽略。',
   cursor: 'Cursor CLI (cursor-agent) 不在 PATH 上：安装并登录 cursor-agent，或设置 DSH_AB_CURSOR_CMD；只做零成本 demo 可以忽略。',
 };
 
-function isExecutableFile(p) {
-  try { return fs.statSync(p).isFile(); } catch { return false; }
-}
-
-export function findOnPath(cmd, env = process.env, platform = process.platform) {
-  if (!cmd) return null;
-  if (cmd.includes('/') || cmd.includes('\\') || path.isAbsolute(cmd)) return isExecutableFile(cmd) ? cmd : null;
-  const pathVar = env.PATH || env.Path || env.path || '';
-  const dirs = String(pathVar).split(path.delimiter).filter(Boolean);
-  const exts = platform === 'win32' ? String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [''];
-  for (const dir of dirs) {
-    for (const ext of exts) {
-      const candidate = path.join(dir, cmd + ext);
-      if (isExecutableFile(candidate)) return candidate;
-    }
-  }
-  return null;
-}
-
-// How the adapter would locate this CLI: env override first (same precedence as the adapters), then PATH.
+// How the adapter would locate this CLI: env override first, then PATH, then (for dsh) desktop auto-detection.
 export function detectAgentCli(name, env = process.env, platform = process.platform) {
   if (name === 'dsh') {
-    if (env.DSH_AB_DSH_CMD) {
-      const p = findOnPath(env.DSH_AB_DSH_CMD, env, platform);
-      return { name, found: !!p, source: 'env', cmd: env.DSH_AB_DSH_CMD, path: p, hint: p ? null : 'DSH_AB_DSH_CMD 指向的文件不存在。' };
-    }
-    if (env.DSH_NODE_EXECUTABLE && env.DSH_INSTALL_DIR) {
-      const bin = path.join(env.DSH_INSTALL_DIR, 'lib', 'bin.js');
-      const ok = isExecutableFile(env.DSH_NODE_EXECUTABLE) && isExecutableFile(bin);
-      return { name, found: ok, source: 'env', cmd: `${env.DSH_NODE_EXECUTABLE} ${bin}`, path: ok ? env.DSH_NODE_EXECUTABLE : null, hint: ok ? null : 'DSH_NODE_EXECUTABLE 或 DSH_INSTALL_DIR/lib/bin.js 不存在。' };
-    }
-    const p = findOnPath(DEFAULT_BIN.dsh || 'dsh', env, platform);
-    return { name, found: !!p, source: 'path', cmd: DEFAULT_BIN.dsh || 'dsh', path: p, hint: p ? null : HINTS.dsh };
+    const cli = resolveDshCli(env, platform);
+    return { name, found: cli.found, source: cli.source, cmd: cli.path || 'dsh', path: cli.path || null, hint: cli.found ? null : cli.hint };
   }
   const envVar = ENV_CMD[name];
   const override = envVar ? env[envVar] : null;
@@ -100,9 +74,13 @@ export function doctorReport({ configPath, env = process.env, platform = process
     const adapters = names.map((name) => {
       if (name === 'command') return { name, ok: true, detail: 'command adapter：不需要外部 CLI' };
       const t = tools.find((x) => x.name === name);
-      if (t && t.found) return { name, ok: true, detail: `${t.source === 'env' ? 'env 覆盖' : 'PATH'} → ${t.path || t.cmd}` };
+      if (t && t.found) {
+        const via = t.source === 'env' ? 'env 覆盖' : t.source === 'desktop' ? 'Windows 桌面版自动探测' : 'PATH';
+        return { name, ok: true, detail: `${via} → ${t.path || t.cmd}` };
+      }
       return { name, ok: false, detail: `${name} 不可用：没有找到对应 CLI（${t ? t.hint : '未知适配器'}）` };
     });
+    if (adapters.some((a) => !a.ok)) result.ok = false;
     result.config = {
       path: abs,
       status: 'ok',
@@ -110,21 +88,40 @@ export function doctorReport({ configPath, env = process.env, platform = process
       adapters,
       config: cfg,
     };
+    const configDir = path.dirname(abs);
     const seen = new Set();
     for (const variant of cfg.variants) {
       const platform = variant.platform || cfg.adapter.type || 'dsh';
       if (platform !== 'dsh') continue;
       const profile = variant.profile || cfg.adapter.profile || 'headless';
       const homeKey = (variant.env && variant.env.DSH_HOME) || env.DSH_HOME || '';
-      const key = profile + '|' + path.resolve(String(homeKey || '.'));
+      const key = profile + '|' + path.resolve(String(homeKey || '.')) + '|' + configDir;
       if (seen.has(key)) continue;
       seen.add(key);
-      const p = preflightDsh({ profile, env, variant });
+      const p = preflightDsh({ profile, env, variant, configDir });
       result.preflight.push({ variantId: variant.id, ...p });
       if (!p.ok) result.ok = false;
     }
   }
   return result;
+}
+
+function homeSourceLabel(p) {
+  if (p.homeSource === 'auto') return `自带（${p.home}）`;
+  if (p.homeSource === 'user') return `用户 DSH_HOME（${p.home}）`;
+  return `默认（${p.home}）`;
+}
+
+function keyLabel(p) {
+  if (p.keyPresent) return '已设置（DEEPSEEK_API_KEY）';
+  if (p.credentialsPresent) return '未设环境变量（home 里有已保存凭据）';
+  return '未设置（没有 DEEPSEEK_API_KEY，也没有已保存凭据）';
+}
+
+function toolSourceLabel(t) {
+  if (t.source === 'env') return '（env 覆盖）';
+  if (t.source === 'desktop') return '（Windows 桌面版自动探测）';
+  return '';
 }
 
 export function formatDoctor(rep) {
@@ -133,7 +130,7 @@ export function formatDoctor(rep) {
   lines.push('dsh-ab doctor（只做本地检查，不调用模型）');
   lines.push(`  ${mark(rep.node.ok)} Node ${rep.node.version}${rep.node.ok ? '' : ' — ' + rep.node.hint}`);
   for (const t of rep.tools) {
-    if (t.found) lines.push(`  [OK] ${t.name} CLI: ${t.path || t.cmd}${t.source === 'env' ? '（env 覆盖）' : ''}`);
+    if (t.found) lines.push(`  [OK] ${t.name} CLI: ${t.path || t.cmd}${toolSourceLabel(t)}`);
     else lines.push(`  [--] ${t.name} CLI: 未找到 — ${t.hint}`);
   }
   if (rep.config) {
@@ -143,9 +140,10 @@ export function formatDoctor(rep) {
       for (const a of rep.config.adapters) lines.push(`  ${mark(a.ok)} ${a.detail}`);
       for (const p of rep.preflight || []) {
         if (p.ok) {
-          lines.push(`  [OK] DSH 预检 profile "${p.profile}": provider=${p.provider || '未知'}${p.customHome ? '（隔离/自定义 DSH home）' : ''}`);
+          lines.push(`  [OK] DSH 预检 profile "${p.profile}": provider=${p.provider || '未知'}，profile 来源=${homeSourceLabel(p)}，key=${keyLabel(p)}${p.homeSource === 'auto' ? '（自带 home，key 只读环境变量）' : p.customHome ? '（隔离/自定义 DSH home）' : ''}`);
         } else {
           lines.push(`  [!!] DSH 预检 profile "${p.profile}": ${p.message}`);
+          lines.push(`       profile 来源=${homeSourceLabel(p)}，key=${keyLabel(p)}`);
           for (const h of p.hints || []) lines.push(`       → ${h}`);
         }
       }
@@ -154,6 +152,6 @@ export function formatDoctor(rep) {
     }
   }
   const preflightOk = !(rep.preflight || []).some((p) => !p.ok);
-  lines.push(rep.ok && preflightOk ? '结论: 环境可用于 dsh-ab（真正运行某个 adapter 前，确认对应 CLI 已安装并登录）。' : '结论: 有检查项未通过，请按上面的提示处理。');
+  lines.push(rep.ok && preflightOk ? '结论: 环境可用于 dsh-ab（运行前确认对应的 CLI 与凭据已就绪，真实调用会花 token）。' : '结论: 有检查项未通过，请按上面的提示处理。');
   return lines.join('\n');
 }

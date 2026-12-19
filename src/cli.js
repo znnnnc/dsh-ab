@@ -8,7 +8,7 @@ import { createAdapter } from './adapters/index.js';
 import { summarize, compare } from './compare.js';
 import { formatText, renderHtml, renderMarkdown } from './report.js';
 import { doctorReport, formatDoctor } from './doctor.js';
-import { preflightConfig, formatPreflight } from './preflight.js';
+import { preflightConfig, formatPreflight, ensureAutoDshHome } from './preflight.js';
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -139,10 +139,13 @@ async function cmdRun(configPath, outPath, format = 'html') {
   const { abs, dir, config } = loadConfig(configPath);
   let cfg;
   try { cfg = normalizeConfig(config); } catch (e) { fail('配置有误: ' + e.message); }
-  const preflight = preflightConfig(cfg, process.env);
+  const preflight = preflightConfig(cfg, process.env, { configDir: dir });
   if (preflight.length) {
     fail('启动前预检失败（没有发起任何模型调用）：\n' + preflight.map((f) => `variant ${f.variantId}（profile ${f.profile}）: ${formatPreflight(f)}`).join('\n'));
   }
+  cfg.adapter.configDir = dir;
+  const autoHome = ensureAutoDshHome(dir, process.env);
+  if (autoHome.active) process.env.DSH_HOME = autoHome.home;
   let adapter;
   try { adapter = createAdapter(cfg.adapter, cfg); } catch (e) { fail(e.message); }
   const total = cfg.tasks.length * cfg.variants.length * cfg.trials;

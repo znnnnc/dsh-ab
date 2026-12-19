@@ -6,7 +6,7 @@ export const ADAPTER_TYPES = ['dsh', 'command', ...CLI_AGENT_TYPES];
 
 function singleAdapter(cfg = {}) {
   const type = cfg.type || 'dsh';
-  if (type === 'dsh') return createDshAdapter({ profile: cfg.profile, sessionDirs: cfg.sessionDirs });
+  if (type === 'dsh') return createDshAdapter({ profile: cfg.profile, sessionDirs: cfg.sessionDirs, configDir: cfg.configDir });
   if (type === 'command') return createCommandAdapter();
   if (CLI_AGENT_TYPES.includes(type)) return createCliAgentAdapter(type, cfg);
   throw new Error(`unknown adapter type: ${type} (supported: ${ADAPTER_TYPES.join(', ')})`);

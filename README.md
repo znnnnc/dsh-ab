@@ -100,8 +100,10 @@ node src/cli.js doctor my-ab/ab.yaml
 
 `adapter.type: dsh` 会用 `--profile <profile>` 启动本机的 `dsh`。**不要**在隔离/自定义 `DSH_HOME` 里使用 `deepseek-account` provider：这个 home 里没有登录态，`dsh` 会报 `ACCOUNT_SIGN_IN_REQUIRED` 或一直等到超时（真实踩过：一次跑了 9 分多钟、烧了 ¥0.58 才失败）。对的两条路：
 
-1. **隔离 home + API key**：在目标 profile 的 `cordis.patch.yml` 把 `@deepseek-ai/dsh-agent-default-model` 的 `provider` 改成 `deepseek-official`，并设置环境变量 `DEEPSEEK_API_KEY`（或在 DSH 设置里保存 API key）。
-2. **复用真实已登录的 DSH home**：不要设置 `DSH_HOME`（或指向真实的 `~/.dsh`），让 `dsh` 复用你已登录的账号态。
+1. **自带 home + API key（默认，开箱即用）**：不用设置 `DSH_HOME`。`run` / `doctor` 会在 `ab.yaml` 同目录生成 `.dsh-ab/profiles/headless/`（`cordis.patch.yml` 用 `provider: deepseek-official`、`model: deepseek-flash`，key 只从 `DEEPSEEK_API_KEY` 读取；`package.json` 声明 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-headless`），已有文件不覆盖。你只要设置 `DEEPSEEK_API_KEY` 就能跑，不依赖 `~/.dsh` 里已有 profile 或登录态。
+2. **复用真实已登录的 DSH home**：显式设置 `DSH_HOME` 指向真实的 `~/.dsh`，`dsh` 会用你已经登录的账号态（此时不会生成 `.dsh-ab`）。
+
+`dsh` 从哪来：按 `DSH_AB_DSH_CMD` → `DSH_NODE_EXECUTABLE` + `DSH_INSTALL_DIR` → PATH 上的 `dsh` → Windows 桌面版（自动探测 `%LOCALAPPDATA%\Programs\DeepSeek Harness\...`）的顺序查找；都没有时给出一行可照做的安装/配置提示，不抛堆栈。`doctor` 会直接告诉你三件事：DSH CLI 找到没、profile 是哪来的（自带 / 用户 DSH_HOME / 默认）、key 有没有。
 
 `dsh-ab` 会在启动前预检（`doctor` 也会显示）：
 
@@ -111,15 +113,20 @@ node src/cli.js doctor my-ab/ab.yaml
 
 预检失败时 `run` 以非 0 退出、`doctor` 也以非 0 退出；确认要跳过可设 `DSH_AB_SKIP_PREFLIGHT=1`。子进程超时会杀掉整棵进程树，不再让孤儿进程继续占着。
 
-一个只对比「加不加 Skill」的干净示例见 [`examples/skill-ab/`](examples/skill-ab/README.md)：baseline 没有 Skill，candidate 多一份 DSH 项目级 Skill `.dsh/skills/ab-skill/SKILL.md`，题目按约定实现 `formatBytes(n)`，13 条隐藏断言跑完才注入。3 条命令：
+一个只对比「加不加 Skill」的干净示例见 [`examples/skill-ab/`](examples/skill-ab/README.md)：baseline 没有 Skill，candidate 多一份 DSH 项目级 Skill `.dsh/skills/ab-skill/SKILL.md`，题目按约定实现 `formatBytes(n)`，13 条隐藏断言跑完才注入。
+
+**第一次用（clone 后）**：
 
 ```bash
-node src/cli.js validate examples/skill-ab/ab.yaml
-node src/cli.js doctor examples/skill-ab/ab.yaml
-node src/cli.js run examples/skill-ab/ab.yaml
+node src/cli.js validate examples/skill-ab/ab.yaml   # 不花钱
+export DEEPSEEK_API_KEY=sk-...                       # PowerShell: $env:DEEPSEEK_API_KEY = "sk-..."
+node src/cli.js doctor examples/skill-ab/ab.yaml     # 告诉你 CLI / profile / key 三件事
+node src/cli.js run examples/skill-ab/ab.yaml        # 真实调用 2 次，会花 token
 ```
 
-没 key 时可用假 dsh 零成本自测（详见示例 README）：把 `DSH_NODE_EXECUTABLE` 指向 node、`DSH_INSTALL_DIR` 指向 `examples/skill-ab/fake-dsh`、`DSH_HOME` 指向 `examples/skill-ab/fake-dsh-home`、`DEEPSEEK_API_KEY=sk-fake` 再 `run`，结果是 `baseline 0/1`、`candidate 1/1`。
+不需要先登录 DSH 账号，不需要 `~/.dsh` 里有 profile，也不需要手动建 profile。
+
+没 key 时可用假 dsh 零成本自测（详见示例 README）：把 `DSH_NODE_EXECUTABLE` 指向 node、`DSH_INSTALL_DIR` 指向 `examples/skill-ab/fake-dsh`、`DEEPSEEK_API_KEY=sk-fake` 再 `run`（不用设 `DSH_HOME`，会自动用 `.dsh-ab`），结果是 `baseline 0/1`、`candidate 1/1`。
 
 ### 在 DSH 里使用（插件）
 
@@ -443,11 +450,11 @@ RESULT: candidate wins (+50 pts)
 
 ```bash
 npm test
-# 等价于（14 个文件，98 个用例）：
-node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/v04.test.js tests/packs.test.js tests/usage.test.js tests/plugin.test.js tests/preflight.test.js tests/skill-ab.test.js
+# 等价于（15 个文件，103 个用例）：
+node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/v04.test.js tests/packs.test.js tests/usage.test.js tests/plugin.test.js tests/preflight.test.js tests/skill-ab.test.js tests/out-of-box.test.js
 ```
 
-覆盖：YAML 子集解析（含块标量保留空行与 `---`）、检查器与越界防护、聚合/对比结论与统计提示（trials=1 样本不足、一致提升显著、混合不显著、z 边界）、**多 variant 聚合/对比/报告（3 列文本、Markdown、HTML，平局与 baseline 仍最好）**、终端/HTML/Markdown 报告（含转义与 adapter/model 列）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径/**多轮 conversation**、五个 adapter 的命令拼装、**伪造 codex/claude/cursor CLI 的端到端验证**（参数、续聊、引号转义、JSON 输出与 usage 解析、失败判定）、**伪造 dsh 的多轮 `--session-id` 续聊**、**`doctor` 环境体检与 PATH 探测（含 Windows PATHEXT）**、**DSH provider 预检（隔离 home + deepseek-account、缺 API key 快速失败、超时杀进程树）**、**`examples/skill-ab` 的校验/假 dsh 零成本对比/参考解与隐藏测试**、**零成本 `init` 模板可直接 run**、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
+覆盖：YAML 子集解析（含块标量保留空行与 `---`）、检查器与越界防护、聚合/对比结论与统计提示（trials=1 样本不足、一致提升显著、混合不显著、z 边界）、**多 variant 聚合/对比/报告（3 列文本、Markdown、HTML，平局与 baseline 仍最好）**、终端/HTML/Markdown 报告（含转义与 adapter/model 列）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径/**多轮 conversation**、五个 adapter 的命令拼装、**伪造 codex/claude/cursor CLI 的端到端验证**（参数、续聊、引号转义、JSON 输出与 usage 解析、失败判定）、**伪造 dsh 的多轮 `--session-id` 续聊**、**`doctor` 环境体检与 PATH 探测（含 Windows PATHEXT）**、**DSH provider 预检（隔离 home + deepseek-account、缺 API key 快速失败、超时杀进程树）**、**`examples/skill-ab` 的校验/假 dsh 零成本对比/参考解与隐藏测试**、**开箱即用（空 HOME 下自动生成 `.dsh-ab` profile、找不到 DSH CLI 的友好报错、缺 key 快速失败）**、**零成本 `init` 模板可直接 run**、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
 
 ## 已知局限
 

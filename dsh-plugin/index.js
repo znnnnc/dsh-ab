@@ -31,6 +31,7 @@ export function apply(ctx) {
     name: SKILL_NAME,
     description: DESCRIPTION,
     invocation: { modelInvocable: true, userInvocable: true },
+    source: 'runtime',
     content: buildSkillContent(cliPath),
   });
 }

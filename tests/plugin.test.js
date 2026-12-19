@@ -54,6 +54,7 @@ test('apply registers a user- and model-invocable dsh-ab skill', async () => {
   assert.ok(skill.description.length > 20);
   assert.equal(skill.invocation.userInvocable, true);
   assert.equal(skill.invocation.modelInvocable, true);
+  assert.equal(skill.source, 'runtime');
   for (const cmd of ['doctor', 'packs', 'init', 'validate', 'run', '--format both', 'hiddenTests', 'conversation']) {
     assert.ok(skill.content.includes(cmd), `skill content mentions ${cmd}`);
   }
