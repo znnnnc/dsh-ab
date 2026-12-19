@@ -1,6 +1,6 @@
 {
   "name": "dsh-ab",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Local A/B comparison CLI for agent skills and presets: run the same tasks under two or more configs and get a pass-rate / cost comparison card.",
   "type": "module",
   "license": "MIT",

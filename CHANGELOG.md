@@ -2,6 +2,25 @@
 
 All notable changes to `dsh-ab` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-19
+
+### Added
+
+- **Out-of-the-box `examples/skill-ab`**: when `DSH_HOME` is not explicitly set, dsh-ab now generates a self-contained headless profile under `.dsh-ab/` (provider `deepseek-official`, model `deepseek-flash`, key read only from `DEEPSEEK_API_KEY`), so cloning the repo, setting the key and running `validate` / `doctor` / `run` is enough — no prior DSH login or local profile required. An explicit `DSH_HOME` is respected and never overwritten.
+- **`src/dsh-cli.js`**: DSH CLI lookup order `DSH_AB_DSH_CMD` → `DSH_NODE_EXECUTABLE` + `DSH_INSTALL_DIR` → `dsh` on `PATH` → auto-detected Windows desktop install, with a one-line setup hint when nothing is found (no stack trace).
+- **`doctor`** now reports whether the DSH CLI was found, where the profile comes from (self-generated `.dsh-ab` or user `DSH_HOME`) and whether the key is set.
+
+### Changed
+
+- **Faster failure before spending**: the dsh adapter and `doctor` preflight the target profile (isolated `deepseek-account` home or missing key fail immediately with `ACCOUNT_SIGN_IN_REQUIRED` / `MISSING_CREDENTIAL` and two fix paths) and timeouts kill the whole process tree.
+- README / README.en / `examples/skill-ab/README.md` updated to the clone → set key → three commands flow; `.gitignore` ignores `.dsh-ab/`.
+- DSH plugin registers its skill with `source: 'runtime'`.
+
+### Fixed
+
+- YAML block scalars (`|`) keep blank lines, `---` markers and `#` characters literally, so inline skill frontmatter is no longer eaten.
+- New tests: `tests/out-of-box.test.js`, `tests/preflight.test.js`, `tests/skill-ab.test.js` (15 files, 103 tests).
+
 ## [0.4.0] - 2026-12-19
 
 ### Added
