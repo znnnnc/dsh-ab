@@ -3,7 +3,7 @@
 > 给驯鹿发的 Discussion 回复/更新帖用的中英文案。发布前把 `{{...}}` 占位替换成真实数据，再删掉本行和下面的占位说明。
 >
 > 占位清单（来自 `examples/real-ab/` 的一次真实运行，`trials: 1`）：
-> `{{MODEL}}` 模型名（如 deepseek-chat / 你实际用的模型）、`{{BASELINE_PASS}}`/`{{CANDIDATE_PASS}}` 通过数（形如 `0/1`、`1/1`）、`{{BASELINE_MS}}`/`{{CANDIDATE_MS}}` 平均耗时 ms、`{{BASELINE_TOKENS}}`/`{{CANDIDATE_TOKENS}}` token 输入/输出、`{{RESULT_LINE}}` 终端结论行（如 `RESULT: candidate wins (+100 pts)`）、`{{REPORT_PATH}}` 报告文件相对路径、`{{REPORT_IMAGE_URL}}` 对比卡截图上传后的 URL、`{{NPM_STATUS}}` npm 状态（如 `已发布，npx dsh-ab 即可用` 或 `即将发布`）。
+> `DeepSeek Harness headless 默认模型` 模型名（如 deepseek-chat / 你实际用的模型）、`0/1`/`1/1` 通过数（形如 `0/1`、`1/1`）、`18136`/`25191` 平均耗时 ms、`199/158 (cache 9472)`/`240/94 (cache 12288)` token 输入/输出、`RESULT: candidate wins (+100 pts)` 终端结论行（如 `RESULT: candidate wins (+100 pts)`）、`examples/real-ab/ab-report.html` 报告文件相对路径、`` 对比卡截图上传后的 URL、`尚未发布到 npm，请先从仓库用 node src/cli.js 运行；发布后改为 npx dsh-ab` npm 状态（如 `已发布，npx dsh-ab 即可用` 或 `即将发布`）。
 
 ## 中文
 
@@ -17,18 +17,18 @@
 
 ### 真实对比示例（0.2.0 新增）
 
-`examples/real-ab/` 是一次可复现的真实对比：同一个模型（`{{MODEL}}`）、一道边界有歧义的 CSV 解析题，**测试文件放在工作区之外，agent 跑完后才注入再检查**，所以 baseline 没法提前读测试；candidate 的工作区里多一份 `HINTS.md` 规格（相当于加了一条 Skill）。
+`examples/real-ab/` 是一次可复现的真实对比：同一个模型（`DeepSeek Harness headless 默认模型`）、一道边界有歧义的 CSV 解析题，**测试文件放在工作区之外，agent 跑完后才注入再检查**，所以 baseline 没法提前读测试；candidate 的工作区里多一份 `HINTS.md` 规格（相当于加了一条 Skill）。
 
 这次运行结果（`trials: 1`）：
 
 | variant | pass | avg ms | tokens in/out |
 |---|---|---|---|
-| no-spec（baseline） | {{BASELINE_PASS}} | {{BASELINE_MS}} | {{BASELINE_TOKENS}} |
-| with-spec（candidate） | {{CANDIDATE_PASS}} | {{CANDIDATE_MS}} | {{CANDIDATE_TOKENS}} |
+| no-spec（baseline） | 0/1 | 18136 | 199/158 (cache 9472) |
+| with-spec（candidate） | 1/1 | 25191 | 240/94 (cache 12288) |
 
-`{{RESULT_LINE}}`
+`RESULT: candidate wins (+100 pts)`
 
-对比卡截图：`{{REPORT_IMAGE_URL}}`（本地报告：`{{REPORT_PATH}}`，单文件无外链，双击即可打开）。
+对比卡截图：``（本地报告：`examples/real-ab/ab-report.html`，单文件无外链，双击即可打开）。
 
 ### 0.2.0 新增了什么
 
@@ -40,7 +40,7 @@
 
 ### 怎么跑
 
-npm 状态：{{NPM_STATUS}}。
+npm 状态：尚未发布到 npm，请先从仓库用 node src/cli.js 运行；发布后改为 npx dsh-ab。
 
 ```bash
 npx dsh-ab init my-ab            # 生成示例配置和两个小任务
@@ -52,7 +52,7 @@ npx dsh-ab run my-ab/ab.yaml       # 运行（会真实调用模型，先保持 
 
 ### 局限（先说清）
 
-- npm 包：{{NPM_STATUS}}；没发布前请从仓库用 `node src/cli.js`。
+- npm 包：尚未发布到 npm，请先从仓库用 node src/cli.js 运行；发布后改为 npx dsh-ab；没发布前请从仓库用 `node src/cli.js`。
 - 只有 `dsh` adapter 在本机真实跑通过；`codex` / `claude` / `cursor` 的命令与参数按公开文档编写，**尚未在对应 CLI 上实测**，有出入时用 `args` 覆盖即可。
 - 只支持两个 variant（baseline / candidate），不做显著性检验；`trials: 1` 时一个任务的差异就可能翻转结论。
 - 检查项是确定性的，适合文件产出类任务；开放式回答质量仍需人工评审。
@@ -77,18 +77,18 @@ The most common argument while tuning an agent is "I added this Skill / changed 
 
 ### Real comparison example (new in 0.2.0)
 
-`examples/real-ab/` is a reproducible real comparison: the same model (`{{MODEL}}`), one CSV-parser task whose edge cases are deliberately ambiguous, and **the test file lives outside the workspace and is injected only after the agent finishes**. The baseline therefore cannot read the tests during its run; the candidate workspace additionally contains a `HINTS.md` spec (equivalent to adding one Skill).
+`examples/real-ab/` is a reproducible real comparison: the same model (`DeepSeek Harness headless 默认模型`), one CSV-parser task whose edge cases are deliberately ambiguous, and **the test file lives outside the workspace and is injected only after the agent finishes**. The baseline therefore cannot read the tests during its run; the candidate workspace additionally contains a `HINTS.md` spec (equivalent to adding one Skill).
 
 Result of this run (`trials: 1`):
 
 | variant | pass | avg ms | tokens in/out |
 |---|---|---|---|
-| no-spec (baseline) | {{BASELINE_PASS}} | {{BASELINE_MS}} | {{BASELINE_TOKENS}} |
-| with-spec (candidate) | {{CANDIDATE_PASS}} | {{CANDIDATE_MS}} | {{CANDIDATE_TOKENS}} |
+| no-spec (baseline) | 0/1 | 18136 | 199/158 (cache 9472) |
+| with-spec (candidate) | 1/1 | 25191 | 240/94 (cache 12288) |
 
-`{{RESULT_LINE}}`
+`RESULT: candidate wins (+100 pts)`
 
-Comparison card: `{{REPORT_IMAGE_URL}}` (local report: `{{REPORT_PATH}}`, single file, no external links, open it directly).
+Comparison card: `` (local report: `examples/real-ab/ab-report.html`, single file, no external links, open it directly).
 
 ### What's new in 0.2.0
 
@@ -100,7 +100,7 @@ Comparison card: `{{REPORT_IMAGE_URL}}` (local report: `{{REPORT_PATH}}`, single
 
 ### How to run
 
-npm status: {{NPM_STATUS}}.
+npm status: 尚未发布到 npm，请先从仓库用 node src/cli.js 运行；发布后改为 npx dsh-ab.
 
 ```bash
 npx dsh-ab init my-ab              # generate a sample config and two small tasks
@@ -112,7 +112,7 @@ With a built-in pack: `npx dsh-ab init --pack code-review my-review-ab`. From th
 
 ### Limitations (read first)
 
-- npm package: {{NPM_STATUS}}; until then run `node src/cli.js` from the repo.
+- npm package: 尚未发布到 npm，请先从仓库用 node src/cli.js 运行；发布后改为 npx dsh-ab; until then run `node src/cli.js` from the repo.
 - Only the `dsh` adapter has been run end-to-end on a real machine; the `codex` / `claude` / `cursor` commands and flags are written from public docs and **have not been tested against those CLIs** — override with `args` if a flag differs.
 - Only two variants (baseline / candidate) and no significance testing; with `trials: 1` a single task can flip the verdict.
 - Checks are deterministic and suit file-output tasks; open-ended answer quality still needs human review.
