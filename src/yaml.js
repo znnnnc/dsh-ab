@@ -50,21 +50,45 @@ const isSeqLine = (t) => t === '-' || t.startsWith('- ');
 export function parseYaml(text) {
   const raw = String(text).replace(/^\uFEFF/, '').split(/\r?\n/);
   const lines = [];
+  let blockKeyIndent = null;
   for (const r of raw) {
-    const cleaned = stripComment(r).replace(/\s+$/, '');
-    if (!cleaned.trim() || /^\s*---\s*$/.test(cleaned) || /^\s*\.\.\.\s*$/.test(cleaned)) continue;
+    const expanded = r.replace(/\t/g, '  ');
+    const lead = /^(\s*)(.*)$/.exec(expanded);
+    const rawIndent = lead[1].length;
+    const rawBody = lead[2];
+    // Block scalar bodies are literal: keep blank lines, `---`, `#`, and indentation.
+    if (blockKeyIndent !== null) {
+      if (rawBody.trim() === '') {
+        lines.push({ indent: blockKeyIndent + 1, text: '', blank: true });
+        continue;
+      }
+      if (rawIndent > blockKeyIndent) {
+        lines.push({ indent: rawIndent, text: rawBody.replace(/\s+$/, '') });
+        continue;
+      }
+      blockKeyIndent = null;
+    }
+    const cleaned = stripComment(expanded).replace(/\s+$/, '');
+    if (!cleaned.trim() || /^---\s*$/.test(cleaned) || /^\.\.\.\s*$/.test(cleaned)) continue;
     const m = /^(\s*)(.*)$/.exec(cleaned);
-    lines.push({ indent: m[1].replace(/\t/g, '  ').length, text: m[2] });
+    const ind = m[1].length;
+    const txt = m[2];
+    lines.push({ indent: ind, text: txt });
+    if (/:\s*[|>][-+]?\s*$/.test(txt)) blockKeyIndent = ind;
   }
   let i = 0;
 
   function readBlockScalar(keyIndent, marker) {
     const collected = [];
     let blockIndent = null;
-    while (i < lines.length && lines[i].indent > keyIndent) {
+    while (i < lines.length && (lines[i].blank || lines[i].indent > keyIndent)) {
+      if (lines[i].blank) { collected.push(''); i++; continue; }
       if (blockIndent === null) blockIndent = lines[i].indent;
       collected.push(' '.repeat(Math.max(0, lines[i].indent - blockIndent)) + lines[i].text);
       i++;
+    }
+    if (!marker.endsWith('+')) {
+      while (collected.length && collected[collected.length - 1] === '') collected.pop();
     }
     let out;
     if (marker.startsWith('>')) out = collected.join(' ');

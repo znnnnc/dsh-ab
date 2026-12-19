@@ -1,6 +1,20 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { collectSessionTokens, resolveSessionRoots } from '../usage.js';
+import { preflightDsh, formatPreflight } from '../preflight.js';
+
+function killChildTree(child) {
+  if (!child) return;
+  if (process.platform === 'win32' && child.pid) {
+    try {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      return;
+    } catch { /* fall through to child.kill */ }
+  }
+  try { child.kill('SIGTERM'); } catch { /* already gone */ }
+  const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } }, 1500);
+  if (timer.unref) timer.unref();
+}
 
 function resolveDsh(env) {
   if (env.DSH_AB_DSH_CMD) return { cmd: env.DSH_AB_DSH_CMD, prefix: [], shell: false };
@@ -76,6 +90,12 @@ export function createDshAdapter({ profile, sessionDirs } = {}) {
     run({ prompt, cwd, variant, trial, env, timeoutMs, turn = 0, turns = null }) {
       const r = resolveDsh(env);
       const targetProfile = variant.profile || profile || 'headless';
+      const pre = preflightDsh({ profile: targetProfile, env });
+      if (!pre.ok) {
+        return Promise.resolve({
+          exitCode: null, stdout: '', stderr: '[dsh-ab] 预检失败：' + formatPreflight(pre), durationMs: 0, tokens: null,
+        });
+      }
       const multi = Array.isArray(turns) && turns.length > 1;
       if (turn === 0) sessionId = null;
       if (multi && turn > 0 && !sessionId) {
@@ -107,7 +127,7 @@ export function createDshAdapter({ profile, sessionDirs } = {}) {
         let stdout = '';
         let stderr = '';
         let timedOut = false;
-        const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* ignore */ } }, timeoutMs);
+        const timer = setTimeout(() => { timedOut = true; killChildTree(child); }, timeoutMs);
         child.stdout.on('data', (d) => { stdout += d; });
         child.stderr.on('data', (d) => { stderr += d; });
         const done = (code) => {

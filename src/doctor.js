@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DEFAULT_BIN, ENV_CMD } from './adapters/cli-agents.js';
 import { parseYaml } from './yaml.js';
 import { normalizeConfig } from './runner.js';
+import { preflightDsh } from './preflight.js';
 
 export const MIN_NODE_MAJOR = 22;
 export const AGENT_CLIS = ['dsh', 'codex', 'claude', 'cursor'];
@@ -76,7 +77,7 @@ export function doctorReport({ configPath, env = process.env, platform = process
     const t = detectAgentCli(name, env, platform);
     return { ...t, hint: t.found ? null : (t.hint || HINTS[name]) };
   });
-  const result = { ok: node.ok, node, tools, config: null };
+  const result = { ok: node.ok, node, tools, config: null, preflight: [] };
 
   if (configPath) {
     const abs = path.resolve(configPath);
@@ -109,6 +110,19 @@ export function doctorReport({ configPath, env = process.env, platform = process
       adapters,
       config: cfg,
     };
+    const seen = new Set();
+    for (const variant of cfg.variants) {
+      const platform = variant.platform || cfg.adapter.type || 'dsh';
+      if (platform !== 'dsh') continue;
+      const profile = variant.profile || cfg.adapter.profile || 'headless';
+      const homeKey = (variant.env && variant.env.DSH_HOME) || env.DSH_HOME || '';
+      const key = profile + '|' + path.resolve(String(homeKey || '.'));
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const p = preflightDsh({ profile, env, variant });
+      result.preflight.push({ variantId: variant.id, ...p });
+      if (!p.ok) result.ok = false;
+    }
   }
   return result;
 }
@@ -127,11 +141,19 @@ export function formatDoctor(rep) {
     if (rep.config.status === 'ok') {
       lines.push(`  [OK] ${rep.config.message}`);
       for (const a of rep.config.adapters) lines.push(`  ${mark(a.ok)} ${a.detail}`);
+      for (const p of rep.preflight || []) {
+        if (p.ok) {
+          lines.push(`  [OK] DSH 预检 profile "${p.profile}": provider=${p.provider || '未知'}${p.customHome ? '（隔离/自定义 DSH home）' : ''}`);
+        } else {
+          lines.push(`  [!!] DSH 预检 profile "${p.profile}": ${p.message}`);
+          for (const h of p.hints || []) lines.push(`       → ${h}`);
+        }
+      }
     } else {
       lines.push(`  ${rep.config.status === 'invalid' ? '[!!]' : '[--]'} ${rep.config.message}`);
     }
   }
-  const configOk = !rep.config || rep.config.status !== 'invalid';
-  lines.push(rep.node.ok && configOk ? '结论: 环境可用于 dsh-ab（真正运行某个 adapter 前，确认对应 CLI 已安装并登录）。' : '结论: 有检查项未通过，请按上面的提示处理。');
+  const preflightOk = !(rep.preflight || []).some((p) => !p.ok);
+  lines.push(rep.ok && preflightOk ? '结论: 环境可用于 dsh-ab（真正运行某个 adapter 前，确认对应 CLI 已安装并登录）。' : '结论: 有检查项未通过，请按上面的提示处理。');
   return lines.join('\n');
 }

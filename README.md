@@ -96,6 +96,31 @@ node src/cli.js doctor my-ab/ab.yaml
 
 `init` 生成的两个任务：改一个 JSON 字段（`json-version`）、文本替换 `TODO → DONE`（`todo-to-done`）。baseline 是一条 `echo` 占位命令（0/2 通过），candidate 是 `node write.js`（2/2 通过），所以不调模型也能看到完整的对比卡——它演示的是数据流与报告，不是真实模型能力。
 
+### 用真实 DSH 跑（重要）
+
+`adapter.type: dsh` 会用 `--profile <profile>` 启动本机的 `dsh`。**不要**在隔离/自定义 `DSH_HOME` 里使用 `deepseek-account` provider：这个 home 里没有登录态，`dsh` 会报 `ACCOUNT_SIGN_IN_REQUIRED` 或一直等到超时（真实踩过：一次跑了 9 分多钟、烧了 ¥0.58 才失败）。对的两条路：
+
+1. **隔离 home + API key**：在目标 profile 的 `cordis.patch.yml` 把 `@deepseek-ai/dsh-agent-default-model` 的 `provider` 改成 `deepseek-official`，并设置环境变量 `DEEPSEEK_API_KEY`（或在 DSH 设置里保存 API key）。
+2. **复用真实已登录的 DSH home**：不要设置 `DSH_HOME`（或指向真实的 `~/.dsh`），让 `dsh` 复用你已登录的账号态。
+
+`dsh-ab` 会在启动前预检（`doctor` 也会显示）：
+
+- profile 的有效 provider 是 `deepseek-account`，但当前是隔离/自定义 `DSH_HOME`（或没有登录凭据）→ 立即报错并给出上面两条修复建议，不启动子进程；
+- provider 是 `deepseek-official`，但既没有 `DEEPSEEK_API_KEY` 也没有已保存的凭据（`MISSING_CREDENTIAL`）→ 同样立即报错；
+- provider 无法识别（例如用别的厂商）→ 不拦截，按原样运行。
+
+预检失败时 `run` 以非 0 退出、`doctor` 也以非 0 退出；确认要跳过可设 `DSH_AB_SKIP_PREFLIGHT=1`。子进程超时会杀掉整棵进程树，不再让孤儿进程继续占着。
+
+一个只对比「加不加 Skill」的干净示例见 [`examples/skill-ab/`](examples/skill-ab/README.md)：baseline 没有 Skill，candidate 多一份 DSH 项目级 Skill `.dsh/skills/ab-skill/SKILL.md`，题目按约定实现 `formatBytes(n)`，13 条隐藏断言跑完才注入。3 条命令：
+
+```bash
+node src/cli.js validate examples/skill-ab/ab.yaml
+node src/cli.js doctor examples/skill-ab/ab.yaml
+node src/cli.js run examples/skill-ab/ab.yaml
+```
+
+没 key 时可用假 dsh 零成本自测（详见示例 README）：把 `DSH_NODE_EXECUTABLE` 指向 node、`DSH_INSTALL_DIR` 指向 `examples/skill-ab/fake-dsh`、`DSH_HOME` 指向 `examples/skill-ab/fake-dsh-home`、`DEEPSEEK_API_KEY=sk-fake` 再 `run`，结果是 `baseline 0/1`、`candidate 1/1`。
+
 ### 在 DSH 里使用（插件）
 
 [`dsh-plugin/`](dsh-plugin/README.md) 是一个 Host-only 的 DSH 插件（`dsh-ab-plugin`）：注册名为 `dsh-ab` 的 Skill，装好后在 DSH 里输入 `/dsh-ab`，或直接说「用 dsh-ab 对比一下加了这条 Skill 有没有用」，agent 就会按 Skill 走 `doctor` → `init` → `validate` → `run`。
@@ -418,11 +443,11 @@ RESULT: candidate wins (+50 pts)
 
 ```bash
 npm test
-# 等价于（12 个文件，84 个用例）：
-node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/v04.test.js tests/packs.test.js tests/usage.test.js tests/plugin.test.js
+# 等价于（14 个文件，98 个用例）：
+node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/v04.test.js tests/packs.test.js tests/usage.test.js tests/plugin.test.js tests/preflight.test.js tests/skill-ab.test.js
 ```
 
-覆盖：YAML 子集解析、检查器与越界防护、聚合/对比结论与统计提示（trials=1 样本不足、一致提升显著、混合不显著、z 边界）、**多 variant 聚合/对比/报告（3 列文本、Markdown、HTML，平局与 baseline 仍最好）**、终端/HTML/Markdown 报告（含转义与 adapter/model 列）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径/**多轮 conversation**、五个 adapter 的命令拼装、**伪造 codex/claude/cursor CLI 的端到端验证**（参数、续聊、引号转义、JSON 输出与 usage 解析、失败判定）、**伪造 dsh 的多轮 `--session-id` 续聊**、**`doctor` 环境体检与 PATH 探测（含 Windows PATHEXT）**、**零成本 `init` 模板可直接 run**、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
+覆盖：YAML 子集解析（含块标量保留空行与 `---`）、检查器与越界防护、聚合/对比结论与统计提示（trials=1 样本不足、一致提升显著、混合不显著、z 边界）、**多 variant 聚合/对比/报告（3 列文本、Markdown、HTML，平局与 baseline 仍最好）**、终端/HTML/Markdown 报告（含转义与 adapter/model 列）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径/**多轮 conversation**、五个 adapter 的命令拼装、**伪造 codex/claude/cursor CLI 的端到端验证**（参数、续聊、引号转义、JSON 输出与 usage 解析、失败判定）、**伪造 dsh 的多轮 `--session-id` 续聊**、**`doctor` 环境体检与 PATH 探测（含 Windows PATHEXT）**、**DSH provider 预检（隔离 home + deepseek-account、缺 API key 快速失败、超时杀进程树）**、**`examples/skill-ab` 的校验/假 dsh 零成本对比/参考解与隐藏测试**、**零成本 `init` 模板可直接 run**、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
 
 ## 已知局限
 

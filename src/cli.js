@@ -8,6 +8,7 @@ import { createAdapter } from './adapters/index.js';
 import { summarize, compare } from './compare.js';
 import { formatText, renderHtml, renderMarkdown } from './report.js';
 import { doctorReport, formatDoctor } from './doctor.js';
+import { preflightConfig, formatPreflight } from './preflight.js';
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -138,6 +139,10 @@ async function cmdRun(configPath, outPath, format = 'html') {
   const { abs, dir, config } = loadConfig(configPath);
   let cfg;
   try { cfg = normalizeConfig(config); } catch (e) { fail('配置有误: ' + e.message); }
+  const preflight = preflightConfig(cfg, process.env);
+  if (preflight.length) {
+    fail('启动前预检失败（没有发起任何模型调用）：\n' + preflight.map((f) => `variant ${f.variantId}（profile ${f.profile}）: ${formatPreflight(f)}`).join('\n'));
+  }
   let adapter;
   try { adapter = createAdapter(cfg.adapter, cfg); } catch (e) { fail(e.message); }
   const total = cfg.tasks.length * cfg.variants.length * cfg.trials;
@@ -182,7 +187,7 @@ function cmdDoctor(configPath) {
   if (!p && fs.existsSync(path.resolve('ab.yaml'))) p = 'ab.yaml';
   const rep = doctorReport({ configPath: p });
   console.log(formatDoctor(rep));
-  if (!rep.node.ok || (rep.config && rep.config.status === 'invalid')) process.exit(1);
+  if (!rep.ok || (rep.config && rep.config.status === 'invalid')) process.exit(1);
 }
 
 const args = process.argv.slice(2);

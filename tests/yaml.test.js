@@ -58,6 +58,21 @@ test('comments, block scalars, quoted keys, blank lines', () => {
   assert.deepEqual(cfg.items, [{ id: 'one', value: 1 }, { id: 'two', value: 2 }]);
 });
 
+test('block scalars keep blank lines, --- markers, # and indentation literally', () => {
+  const cfg = parseYaml([
+    'file: |',
+    '  ---',
+    '  name: demo',
+    '',
+    '  # heading',
+    '  - indented',
+    '  ---',
+    'next: 1',
+  ].join('\n'));
+  assert.equal(cfg.file, '---\nname: demo\n\n# heading\n- indented\n---\n');
+  assert.equal(cfg.next, 1);
+});
+
 test('bad indentation throws', () => {
   assert.throws(() => parseYaml('a:\n  b: 1\n c: 2\n'));
 });
