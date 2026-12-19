@@ -1,4 +1,4 @@
-# dsh-ab-plugin — 在 DSH 里直接触发 dsh-ab
+﻿# dsh-ab-plugin — 在 DSH 里直接触发 dsh-ab
 
 一个 Host-only 的 DSH 插件：给 DSH 注册一个名为 `dsh-ab` 的运行时 Skill（模型和用户都可调用），
 教 agent 用 `dsh-ab doctor / init / validate / run` 做 Skill、提示词、预设、模型的本地 A/B 对比。
@@ -6,7 +6,13 @@
 
 ## 安装
 
-本机 DSH 的插件管理走 `plugin_manager`（底层 pnpm），本地目录可直接安装：
+已发布到 npm（包名 `dsh-ab-plugin`），安装方式任选：
+
+```bash
+dsh plugin add dsh-ab-plugin
+```
+
+或者在 DSH 的 Plugins 页面 / `plugin_manager` 里安装 `dsh-ab-plugin`；也可以直接装本地目录：
 
 1. 在 DSH 里打开 Plugins 页面 → 添加插件 → 填这个目录的绝对路径
    （例如 `<仓库>/dsh-plugin`）；
@@ -15,7 +21,7 @@
 装好后在对话里输入 `/dsh-ab`，或直接说「用 dsh-ab 对比一下加了这条 Skill 有没有用」，agent 会加载该 Skill。
 卸载：Plugins 页面禁用或移除 `DSH A/B`。
 
-> 这个插件包没有发布到 npm。若以后发布，可用包名 `dsh-ab-plugin` 安装。
+> npm 包名：`dsh-ab-plugin`（源码在本仓库 `dsh-plugin/`）。
 
 ## 它做了什么
 
