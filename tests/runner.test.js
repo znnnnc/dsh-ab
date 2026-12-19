@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalizeConfig, runAb, runOne } from '../src/runner.js';
+import { normalizeConfig, runAb, runOne, resolvePostRunFiles, applyPostRunFiles } from '../src/runner.js';
 import { parseYaml } from '../src/yaml.js';
 
 function makeFixture() {
@@ -122,6 +122,77 @@ test('runAb iterates task x trial x variant and a throwing adapter becomes a fai
   assert.equal(boom.passed, false);
   assert.match(boom.stderr, /boom/);
   fs.rmSync(fx, { recursive: true, force: true });
+});
+
+test('hiddenTests/postRunFiles: validation, path mapping and workspace confinement', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ab-post-'));
+  const ws = path.join(dir, 'ws');
+  fs.mkdirSync(ws, { recursive: true });
+  fs.mkdirSync(path.join(dir, 'hidden', 'x'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'extra'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'hidden', 'x', 'test.js'), 'TEST', 'utf8');
+  fs.writeFileSync(path.join(dir, 'extra', 'data.txt'), 'DATA', 'utf8');
+  const task = { id: 't', hiddenTests: ['hidden/x/test.js'], postRunFiles: ['extra/data.txt', { from: 'extra/data.txt', to: 'nested/copied.txt' }] };
+
+  const entries = resolvePostRunFiles(task, dir);
+  assert.deepEqual(entries.map((e) => e.kind), ['hiddenTests', 'postRunFiles', 'postRunFiles']);
+  applyPostRunFiles(task, dir, ws);
+  assert.equal(fs.readFileSync(path.join(ws, 'test.js'), 'utf8'), 'TEST');
+  assert.equal(fs.readFileSync(path.join(ws, 'extra', 'data.txt'), 'utf8'), 'DATA');
+  assert.equal(fs.readFileSync(path.join(ws, 'nested', 'copied.txt'), 'utf8'), 'DATA');
+
+  assert.throws(() => resolvePostRunFiles({ id: 't', hiddenTests: [{ to: 'x' }] }, dir), /non-empty path strings/);
+  assert.throws(() => resolvePostRunFiles({ id: 't', postRunFiles: [42] }, dir), /path strings or \{from, to\}/);
+  assert.throws(() => resolvePostRunFiles({ id: 't', postRunFiles: [{ from: 'extra/data.txt', to: '../escape.txt' }] }, dir), /escapes workspace/);
+  assert.throws(() => resolvePostRunFiles({ id: 't', postRunFiles: ['/abs.txt'] }, dir), /escapes workspace/);
+  assert.throws(() => applyPostRunFiles({ id: 't', hiddenTests: ['hidden/missing.js'] }, dir, ws), /hiddenTests file not found/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('hidden tests are injected only after the agent exits, before checks run', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ab-hid-'));
+  const fx = path.join(dir, 'fx');
+  const hidden = path.join(dir, 'hidden', 'task');
+  fs.mkdirSync(fx, { recursive: true });
+  fs.mkdirSync(hidden, { recursive: true });
+  fs.writeFileSync(path.join(fx, 'work.txt'), 'ready', 'utf8');
+  fs.writeFileSync(path.join(hidden, 'test.js'), "require('node:fs').writeFileSync('hidden-ran.txt', require('node:fs').readFileSync('work.txt', 'utf8'));", 'utf8');
+  const base = {
+    adapter: { type: 'command' },
+    trials: 1,
+    timeoutMs: 5000,
+    tasks: [{
+      id: 't',
+      prompt: 'p',
+      fixture: fx,
+      hiddenTests: ['hidden/task/test.js'],
+      checks: [
+        { type: 'file_exists', path: 'work.txt' },
+        { type: 'exit_code', command: 'node test.js', equals: 0 },
+        { type: 'contains', path: 'hidden-ran.txt', text: 'ready' },
+      ],
+    }],
+    variants: [{ id: 'baseline' }, { id: 'candidate' }],
+  };
+  const cfg = normalizeConfig(base);
+  const adapter = {
+    name: 'fake',
+    async run(ctx) {
+      // the agent must not see the hidden test in its workspace
+      assert.equal(fs.existsSync(path.join(ctx.cwd, 'test.js')), false);
+      return { exitCode: 0, stdout: '', stderr: '', durationMs: 1, tokens: null };
+    },
+  };
+  const r = await runOne({ cfg, task: cfg.tasks[0], variant: cfg.variants[0], trial: 1, configDir: dir, adapter });
+  assert.equal(r.passed, true);
+
+  // a missing hidden file becomes a failed run with a clear check detail, not a crash
+  const missing = normalizeConfig({ ...base, tasks: [{ ...base.tasks[0], hiddenTests: ['hidden/nope.js'] }] });
+  const r2 = await runOne({ cfg: missing, task: missing.tasks[0], variant: missing.variants[0], trial: 1, configDir: dir, adapter });
+  assert.equal(r2.passed, false);
+  assert.equal(r2.checks[0].type, 'post_run_files');
+  assert.match(r2.checks[0].detail, /hiddenTests file not found/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('the bundled template parses and normalizes', () => {

@@ -7,6 +7,7 @@
 | `fix-bug` | 修一个 off-by-one 的 JS bug，让 `node test.js` 通过 | `exit_code` × 2（测试 + 边界用例） |
 | `json-extract` | 从中文订单文本抽字段写成 JSON | `file_exists` + 7 个 `json_field` |
 | `skill-fix` | 把没写完的 `SKILL.md` 补全成可用 Skill | `contains` + `regex` × 4 + `not_contains` |
+| `code-review` | 按一份团队审查 Skill 逐条审查 `pricing.js` 并输出 `review.md`；规范只注入 candidate | `file_exists` + `regex` × 7 + `not_contains` |
 
 ```bash
 node src/cli.js packs

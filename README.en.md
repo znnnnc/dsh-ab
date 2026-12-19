@@ -24,7 +24,7 @@ It answers two questions only: **did this change make the agent more successful?
 
 ## Quick start
 
-From npm (once published):
+From npm (0.2.0+, no clone needed once published):
 
 ```bash
 npx dsh-ab init my-ab
@@ -45,9 +45,9 @@ node src/cli.js validate my-ab/ab.yaml
 node src/cli.js run my-ab/ab.yaml
 ```
 
-> Until the package is published to npm, use `node src/cli.js ...`.
+> Until the package is published to npm (or to run the latest repo code), use `node src/cli.js ...`. See [CHANGELOG.md](CHANGELOG.md) for version history.
 
-For a reusable example where baseline and candidate are **really different**, see [`examples/real-ab/`](examples/real-ab/README.md): same model, but the candidate workspace also contains a spec file (equivalent to adding one Skill) — the candidate is expected to score higher.
+For a reusable example where baseline and candidate are **really different**, see [`examples/real-ab/`](examples/real-ab/README.md): same model, a CSV-parser task whose edge cases are deliberately ambiguous, and the candidate workspace additionally contains a `HINTS.md` spec (equivalent to adding one Skill); the tests live in `hidden/` and are injected into the workspace only after the agent finishes — the candidate is expected to score higher.
 
 After a run, the terminal prints a comparison table and writes `ab-report.html` (single file, no external links, no scripts — open it directly or screenshot it).
 
@@ -94,6 +94,33 @@ variants:
 | `exit_code` | `command`, `equals?` (default 0), `timeoutMs?` | the command run in the workspace copy exits with that code |
 
 All paths are confined to the temporary workspace copy of the run; any `../` escape fails the check.
+
+### Post-run hidden tests (hiddenTests / postRunFiles)
+
+The agent can read any test file that sits in its workspace — a test inside the fixture hands it the answers. Keep test files outside the fixture and declare them on the task; the runner copies them into the temporary workspace **after the agent finishes and before the checks run**:
+
+```yaml
+tasks:
+  - id: csv-parser
+    prompt: "Implement parseCsv(text) in parse.js ..."
+    fixture: fixtures/csv-parser
+    hiddenTests:
+      - hidden/csv-parser/test.js   # lands at the workspace root as test.js
+    checks:
+      - type: exit_code
+        command: "node test.js"
+        equals: 0
+```
+
+| field | source path | destination in the workspace |
+|---|---|---|
+| `hiddenTests` | relative to the directory containing `ab.yaml`; string or array of strings | workspace root, keeping the file name (`hidden/x/test.js` → `test.js`) |
+| `postRunFiles` | same; a string keeps its relative path; or `{ from, to }` for an explicit destination | string: same relative path inside the workspace; `to`: the given path |
+
+- Both accept a single string or an array; `dsh-ab validate` verifies the files exist and that destinations stay inside the workspace.
+- Do not put test files in the fixture; describe only the requirement in the prompt, never the assertions.
+- A missing file or failed copy never crashes the CLI: that run simply fails, with a `post_run_files` check detail.
+- Hidden tests only mean "the agent cannot see them during the run" — this is not a security boundary (the user and the agent share the machine; don't treat keys or eval sets as secrets).
 
 ### Platform adapters
 
@@ -177,13 +204,14 @@ Every variant may declare `platform` (`dsh` | `codex` | `claude` | `cursor` | `c
 
 ## Built-in task packs (packs/)
 
-Don't want to write tasks from scratch: three ready-to-use task packs, each with an `ab.yaml` template, fixture and a reference `solution/`.
+Don't want to write tasks from scratch: four ready-to-use task packs, each with an `ab.yaml` template, fixture and a reference `solution/`.
 
 | pack | scenario | checks |
 |---|---|---|
 | `fix-bug` | fix an off-by-one JS bug until tests pass | `exit_code` runs `node test.js` + closed-interval boundary cases |
 | `json-extract` | extract fields from Chinese order text into JSON (Chinese text, numeric types, item counts) | `file_exists` + 7 `json_field` checks |
 | `skill-fix` | complete an unfinished `SKILL.md` into a usable Skill | frontmatter, three required sections, numbered steps, no TODO |
+| `code-review` | review `pricing.js` against a team review Skill and write `review.md`; the spec is injected into the candidate only | `file_exists` + 7 `regex` checks + `not_contains` |
 
 ```bash
 node src/cli.js packs                          # list built-in task packs
@@ -266,7 +294,7 @@ Coverage: YAML subset parsing; the check types and path-escape protection; aggre
 
 ## Known limitations
 
-- This is a minimal 0.1 implementation: **only two variants** (baseline, candidate); no significance testing; with small samples a one-task pass-rate difference can flip the verdict.
+- This is 0.2: **only two variants** (baseline, candidate); no significance testing; with small samples a one-task pass-rate difference can flip the verdict.
 - Checks are deterministic and suit file-output tasks; open-ended answer quality still needs human or LLM review.
 - The `dsh` adapter has been verified end-to-end for real headless calls (pass rate and duration); token capture depends on what the DSH version writes — see "Tokens and cost".
 - Token accounting is best-effort: show `-` when not found, never fail the run; DSH session-log field names and layout may change between DSH versions — see the limitations under "Tokens and cost".

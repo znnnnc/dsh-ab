@@ -24,7 +24,7 @@
 
 ## 快速开始
 
-从 npm 使用（已发布到 npm 后）：
+从 npm 使用（0.2.0 起，发布后无需 clone）：
 
 ```bash
 npx dsh-ab init my-ab
@@ -45,9 +45,9 @@ node src/cli.js validate my-ab/ab.yaml
 node src/cli.js run my-ab/ab.yaml
 ```
 
-> 还没发布到 npm 之前，请用 `node src/cli.js ...` 的写法。
+> 在 npm 包发布之前（或想用仓库最新代码时），请用 `node src/cli.js ...` 的写法。版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
-想要一个「baseline 与 candidate 真的有差别」的可复用示例，见 [`examples/real-ab/`](examples/real-ab/README.md)：同一模型，candidate 的工作区里多一份规格文件（相当于加了一条 Skill），预期 candidate 通过率更高。
+想要一个「baseline 与 candidate 真的有差别」的可复用示例，见 [`examples/real-ab/`](examples/real-ab/README.md)：同一模型、一道边界有歧义的 CSV 解析题，candidate 的工作区里多一份 `HINTS.md` 规格（相当于加了一条 Skill），测试藏在 `hidden/` 里、跑完才注入工作区；预期 candidate 通过率更高。
 
 运行结束后终端打印对比表并写出 `ab-report.html`（单文件、无外链、无脚本，可直接双击打开或截图分享）。
 
@@ -94,6 +94,33 @@ variants:
 | `exit_code` | `command`, `equals?`（默认 0）, `timeoutMs?` | 在工作区副本内执行命令并比较退出码 |
 
 路径一律限制在本次运行的临时工作区副本内，`../` 越界会直接判为不通过。
+
+### 事后注入隐藏测试（hiddenTests / postRunFiles）
+
+agent 能直接读工作区里的测试文件——测试放在 fixture 里，等于把答案给了它。把测试文件放到 fixture 之外，在 task 上声明，runner 会**在 agent 跑完之后、执行 checks 之前**才复制进本次临时工作区：
+
+```yaml
+tasks:
+  - id: csv-parser
+    prompt: "实现 parse.js 里的 parseCsv(text)……"
+    fixture: fixtures/csv-parser
+    hiddenTests:
+      - hidden/csv-parser/test.js   # 只放进工作区根目录，叫 test.js
+    checks:
+      - type: exit_code
+        command: "node test.js"
+        equals: 0
+```
+
+| 字段 | 路径来源 | 放进工作区的位置 |
+|---|---|---|
+| `hiddenTests` | 相对 `ab.yaml` 所在目录，字符串或字符串数组 | 工作区根目录，保留文件名（`hidden/x/test.js` → `test.js`） |
+| `postRunFiles` | 同上，字符串时保持相对路径；或 `{ from, to }` 显式指定 | 字符串：工作区内同相对路径；`to`：指定位置 |
+
+- 两种写法都支持单个字符串或数组；`dsh-ab validate` 会检查文件是否存在、目标是否越出工作区。
+- fixture 里不要放测试文件；prompt 里只写需求，不暴露断言。
+- 文件缺失或复制失败不会让命令崩溃：该次运行判为不通过，并给出 `post_run_files` 检查详情。
+- 隐藏测试只是「agent 运行时看不到」，不是安全边界：用户和 agent 在同一台机器上，别把密钥、评测集当成秘密放进去。
 
 ### 平台适配器
 
@@ -177,13 +204,14 @@ variants:
 
 ## 内置任务包（packs/）
 
-不用自己从零写任务：三个开箱即用的任务包，各含 `ab.yaml` 模板、fixture 和参考解 `solution/`。
+不用自己从零写任务：四个开箱即用的任务包，各含 `ab.yaml` 模板、fixture 和参考解 `solution/`。
 
 | 包 | 场景 | 检查 |
 |---|---|---|
 | `fix-bug` | 修一个 off-by-one 的 JS bug，让测试通过 | `exit_code` 跑 `node test.js` + 闭区间边界用例 |
 | `json-extract` | 从中文订单文本抽字段成 JSON（中文、数值类型、条目计数） | `file_exists` + 7 个 `json_field` |
 | `skill-fix` | 把没写完的 `SKILL.md` 补全成可用 Skill | frontmatter、三个必需小节、编号步骤、无 TODO |
+| `code-review` | 按团队审查 Skill 逐条审查 `pricing.js` 输出 `review.md`；规范只注入 candidate | `file_exists` + 7 个 `regex` + `not_contains` |
 
 ```bash
 node src/cli.js packs                          # 列出内置任务包
@@ -262,11 +290,11 @@ npm test
 node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/packs.test.js tests/usage.test.js
 ```
 
-覆盖：YAML 子集解析、六类检查器与越界防护、聚合/对比结论、终端与 HTML 报告（含转义）、runner 的临时工作区隔离/清理/变体注入/超时与异常路径、五个 adapter 的命令拼装、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
+覆盖：YAML 子集解析、检查器与越界防护、聚合/对比结论、终端与 HTML 报告（含转义）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径、五个 adapter 的命令拼装、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
 
 ## 已知局限
 
-- 这是 0.1 版最小可用实现：**只支持两个 variant**（baseline、candidate），不做显著性检验；小样本下通过率差 1 个任务就可能翻转结论。
+- 这是 0.2 版：**只支持两个 variant**（baseline、candidate），不做显著性检验；小样本下通过率差 1 个任务就可能翻转结论。
 - 检查项是确定性的，适合文件产出类任务；开放式问答质量仍需人工或 LLM 评审。
 - `dsh` adapter 目前只验证到「命令拼装正确」；真实 headless 运行取决于本机 `dsh` 安装、profile 与模型凭据是否就绪。
 - token 统计是尽力而为：解析不到就显示 `-`，不会因缺指标而失败；DSH 会话日志的字段名与会话目录布局可能随 DSH 版本变化，见「token 与成本」的局限说明。

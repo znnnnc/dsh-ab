@@ -1,0 +1,78 @@
+# 任务包：按团队规范审查代码。fixture 里是一段有问题的 src/pricing.js，
+# baseline 没有规范可依，candidate 的工作区里多了一份 skills/team-review/SKILL.md（六条规则 + 输出格式）。
+# 同一句 prompt、同一个模型，差别只在有没有这份规范：没有就不知道 R1–R6 各查什么、行号怎么对。
+# 用法: node src/cli.js init --pack code-review my-review-ab
+adapter:
+  type: dsh
+  profile: headless
+trials: 1
+timeoutMs: 180000
+tasks:
+  - id: review-pricing
+    prompt: "按团队代码审查规范审查 src/pricing.js 并把结论写入工作区根目录的 review.md。如果工作区里有 skills/team-review/SKILL.md，请先完整阅读并严格按其中的规则与输出格式执行；不要修改其它文件。"
+    fixture: fixtures/shop-checkout
+    checks:
+      - type: file_exists
+        path: review.md
+      - type: regex
+        path: review.md
+        pattern: '^VERDICT: request_changes\s*$'
+        flags: m
+      - type: regex
+        path: review.md
+        pattern: '^R1: VIOLATION line 5\s*$'
+        flags: m
+      - type: regex
+        path: review.md
+        pattern: '^R2: VIOLATION line 6\s*$'
+        flags: m
+      - type: regex
+        path: review.md
+        pattern: '^R3: VIOLATION line 4\s*$'
+        flags: m
+      - type: regex
+        path: review.md
+        pattern: '^R4: VIOLATION line 8\s*$'
+        flags: m
+      - type: regex
+        path: review.md
+        pattern: '^R5: VIOLATION line 13\s*$'
+        flags: m
+      - type: regex
+        path: review.md
+        pattern: '^R6: OK\s*$'
+        flags: m
+      - type: not_contains
+        path: review.md
+        text: "R6: VIOLATION"
+variants:
+  - id: baseline
+    profile: headless
+  - id: candidate
+    profile: headless
+    env: { DSH_AB_VARIANT: candidate }
+    files:
+      - path: skills/team-review/SKILL.md
+        content: |
+          团队代码审查规范（team-review）
+
+          适用：审查 src/ 下的业务代码，把结论写入工作区根目录的 review.md。
+
+          规则（编号固定，含义如下）：
+          R1 比较运算必须用 === 或 !==，禁止使用 == 和 !=。
+          R2 金额计算只能用整数（以分为单位），禁止对金额使用小数常量或浮点乘法（例如 * 0.85）。
+          R3 禁止使用 var 声明，只能用 const 或 let。
+          R4 禁止在业务代码中保留 console.log 等调试输出。
+          R5 公共函数不得就地修改传入的数组或对象（例如直接对传入数组调用 .sort()、.reverse()、.splice()）。
+          R6 抛出错误必须使用具体的 Error 子类（TypeError、RangeError、Error），禁止抛出字符串字面量。
+
+          输出格式（逐行严格照写，不要加标题、列表符号或代码块）：
+          VERDICT: request_changes 或 approve（只要有一条 VIOLATION 就写 request_changes）
+          R1: VIOLATION line <行号> 或 OK
+          R2: VIOLATION line <行号> 或 OK
+          R3: VIOLATION line <行号> 或 OK
+          R4: VIOLATION line <行号> 或 OK
+          R5: VIOLATION line <行号> 或 OK
+          R6: VIOLATION line <行号> 或 OK
+
+          判定要求：逐条对照规则检查 src/pricing.js，只看该文件；命中规则写 VIOLATION line <命中的那一行行号>，没有命中写 OK；行号从 1 开始按文件实际行数计。

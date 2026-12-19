@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseYaml } from './yaml.js';
-import { runAb, normalizeConfig } from './runner.js';
+import { runAb, normalizeConfig, resolvePostRunFiles } from './runner.js';
 import { createAdapter } from './adapters/index.js';
 import { summarize, compare } from './compare.js';
 import { formatText, renderHtml } from './report.js';
@@ -99,16 +99,25 @@ function loadConfig(configPath) {
 }
 
 function cmdValidate(configPath) {
-  const { abs, config } = loadConfig(configPath);
+  const { abs, dir, config } = loadConfig(configPath);
   let cfg;
   try { cfg = normalizeConfig(config); } catch (e) { fail('配置有误: ' + e.message); }
+  for (const t of cfg.tasks) {
+    let entries;
+    try { entries = resolvePostRunFiles(t, dir); } catch (e) { fail('配置有误: ' + e.message); }
+    for (const e of entries) {
+      if (!fs.existsSync(e.from) || !fs.statSync(e.from).isFile()) fail(`配置有误: task ${t.id} 的 ${e.kind} 文件不存在: ${e.from}`);
+    }
+  }
   console.log(`OK: ${abs}`);
   console.log(`adapter: ${cfg.adapter.type}${cfg.adapter.profile ? ' (profile ' + cfg.adapter.profile + ')' : ''}`);
   console.log(`variants: ${cfg.variants.map((v) => `${v.id}${v.platform ? '[' + v.platform + (v.model ? ':' + v.model : '') + ']' : ''}`).join(' vs ')}`);
   console.log(`trials: ${cfg.trials}, timeoutMs: ${cfg.timeoutMs}`);
   for (const t of cfg.tasks) {
     const count = Array.isArray(t.checks) ? t.checks.length : 0;
-    console.log(`task ${t.id}: fixture=${t.fixture}, checks=${count}`);
+    const post = resolvePostRunFiles(t, dir);
+    const postNote = post.length ? `, postRunFiles=${post.length}` : '';
+    console.log(`task ${t.id}: fixture=${t.fixture}, checks=${count}${postNote}`);
     if (!count) console.log('  warning: 该 task 没有 checks，将永远判定为不通过');
   }
   console.log(`将启动 ${cfg.tasks.length} task × ${cfg.variants.length} variant × ${cfg.trials} trial = ${cfg.tasks.length * cfg.variants.length * cfg.trials} 次 agent 调用`);

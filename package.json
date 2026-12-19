@@ -1,6 +1,6 @@
 {
   "name": "dsh-ab",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local A/B comparison CLI for agent skills and presets: run the same tasks under two configs and get a pass-rate / cost comparison card.",
   "type": "module",
   "license": "MIT",
@@ -12,7 +12,8 @@
   },
   "scripts": {
     "test": "node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/packs.test.js tests/usage.test.js",
-    "demo": "node src/cli.js run template/ab.yaml"
+    "demo": "node src/cli.js run template/ab.yaml",
+    "publish:dry-run": "node scripts/publish.mjs --dry-run"
   },
   "files": [
     "src",
@@ -21,6 +22,7 @@
     "examples",
     "README.md",
     "README.en.md",
+    "CHANGELOG.md",
     "LICENSE"
   ]
 }

@@ -11,6 +11,7 @@ export function normalizeConfig(config) {
   if (variants.length !== 2) throw new Error('config.variants must have exactly 2 entries: baseline, candidate');
   for (const t of tasks) {
     if (!t || !t.id || !t.prompt || !t.fixture) throw new Error('each task needs id, prompt, fixture');
+    resolvePostRunFiles(t, path.resolve('.'));
   }
   for (const v of variants) if (!v || !v.id) throw new Error('each variant needs an id');
   if (variants[0].id === variants[1].id) throw new Error('variants need distinct ids');
@@ -40,6 +41,55 @@ function copyFixture(fixtureDir, dest) {
   fs.cpSync(fixtureDir, dest, { recursive: true });
 }
 
+function listOf(value, label) {
+  if (value === undefined || value === null) return [];
+  const arr = typeof value === 'string' ? [value] : Array.isArray(value) ? value : null;
+  if (!arr) throw new Error(`${label} must be a path or an array of paths`);
+  return arr;
+}
+
+// hiddenTests: files copied to the workspace root after the agent finishes (invisible during the run)
+// postRunFiles: strings keep their relative path under the workspace; {from, to} objects place explicitly
+export function resolvePostRunFiles(task, configDir) {
+  const label = `task ${task && task.id}`;
+  const entries = [];
+  for (const item of listOf(task && task.hiddenTests, `${label}: hiddenTests`)) {
+    if (typeof item !== 'string' || !item.trim()) throw new Error(`${label}: hiddenTests entries must be non-empty path strings`);
+    entries.push({ from: path.resolve(configDir, item), to: path.basename(item), kind: 'hiddenTests' });
+  }
+  for (const item of listOf(task && task.postRunFiles, `${label}: postRunFiles`)) {
+    if (typeof item === 'string' && item.trim()) {
+      entries.push({ from: path.resolve(configDir, item), to: item, kind: 'postRunFiles' });
+    } else if (item && typeof item === 'object' && typeof item.from === 'string' && item.from.trim()) {
+      entries.push({ from: path.resolve(configDir, item.from), to: String(item.to || item.from), kind: 'postRunFiles' });
+    } else {
+      throw new Error(`${label}: postRunFiles entries must be path strings or {from, to} objects`);
+    }
+  }
+  for (const e of entries) {
+    const normalized = e.to.replace(/\\/g, '/');
+    if (path.isAbsolute(normalized) || !normalized || normalized.split('/').includes('..')) {
+      throw new Error(`${label}: post-run file destination escapes workspace: ${e.to}`);
+    }
+  }
+  return entries;
+}
+
+export function applyPostRunFiles(task, configDir, workspaceDir) {
+  const entries = resolvePostRunFiles(task, configDir);
+  for (const e of entries) {
+    if (!fs.existsSync(e.from) || !fs.statSync(e.from).isFile()) {
+      throw new Error(`${e.kind} file not found: ${e.from}`);
+    }
+    const dest = path.resolve(workspaceDir, e.to);
+    const rel = path.relative(workspaceDir, dest);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`post-run file escapes workspace: ${e.to}`);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(e.from, dest);
+  }
+  return entries;
+}
+
 export async function runOne({ cfg, task, variant, trial, configDir, adapter }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ab-'));
   try {
@@ -58,7 +108,13 @@ export async function runOne({ cfg, task, variant, trial, configDir, adapter }) 
     } catch (e) {
       run = { exitCode: null, stdout: '', stderr: String(e && e.message ? e.message : e), durationMs: 0, tokens: null };
     }
-    const checks = runChecks(task.checks || [], tmp, {});
+    let checks;
+    try {
+      applyPostRunFiles(task, configDir, tmp);
+      checks = runChecks(task.checks || [], tmp, {});
+    } catch (e) {
+      checks = [{ type: 'post_run_files', ok: false, detail: String(e && e.message ? e.message : e), actual: null }];
+    }
     const passed = checks.length ? checks.every((c) => c.ok) : false;
     return {
       taskId: task.id,

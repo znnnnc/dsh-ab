@@ -1,6 +1,7 @@
-# 真实差异对比示例：同一模型、同一任务 —— baseline 只拿到任务描述（无规格），
-# candidate 的工作区里多了一份 HINTS.md（规格说明，相当于一条 Skill / 提示词补充）。
-# 运行前请确认 dsh 可用且已配置模型凭据（见仓库 README「快速开始」）。
+# 真实差异对比示例：同一个模型、同一个任务。baseline 只拿到一句模糊需求（没有规格），
+# candidate 的工作区里多了一份 HINTS.md 完整规格（相当于一条 Skill / 提示词补充）。
+# 隐藏测试在 hidden/ 目录里，agent 运行期间看不到，跑完后才注入工作区再检查——
+# 没读规格就只能靠猜，边界规则猜不全就会丢分。
 #
 #   node src/cli.js validate examples/real-ab/ab.yaml
 #   node src/cli.js run examples/real-ab/ab.yaml
@@ -12,7 +13,7 @@ adapter:
   # sessionDirs:
   #   - C:\Users\you\.dsh\sessions
 
-# 可选：按每 1M token 单价估算成本（chinese yuan；请改成你所测模型的实际单价）
+# 可选：按每 1M token 单价估算成本（示例单价仅作演示，请改成你所测模型的实际单价）
 pricing:
   input: 2
   output: 8
@@ -23,9 +24,11 @@ trials: 1
 timeoutMs: 180000
 
 tasks:
-  - id: query-parser
-    prompt: "实现 parse.js 里的 parseQuery，把 URL 查询串解析成对象，并让 `node test.js` 全部通过。如果工作区里有 HINTS.md，请先完整阅读并严格按其中的规格实现。只修改 parse.js，不要修改 test.js。"
-    fixture: fixtures/query-parser
+  - id: csv-parser
+    prompt: "实现 parse.js 里的 parseCsv(text)：把 CSV 文本解析成二维字符串数组（每行一个数组，每个字段是字符串），并覆盖常见的边界情况。如果工作区里有 HINTS.md，请先完整阅读并严格按其中的规格实现。只修改 parse.js。"
+    fixture: fixtures/csv-parser
+    hiddenTests:
+      - hidden/csv-parser/test.js
     checks:
       - type: exit_code
         command: "node test.js"
@@ -41,16 +44,19 @@ variants:
     files:
       - path: HINTS.md
         content: |
-          parseQuery 实现规格（HINTS.md）
+          parseCsv 实现规格（HINTS.md）
 
-          实现 `parse.js` 导出的 `parseQuery(qs)`：把 URL 查询串解析成普通对象。
+          实现 `parse.js` 导出的 `parseCsv(text)`：把 CSV 文本解析成二维字符串数组 `string[][]`，并满足下面全部规则（隐藏测试逐条断言，做错任何一条都算失败）。
 
-          规则：
-          1. 开头可选的 `?` 忽略；空串或只有 `?` 时返回空对象 `{}`。
-          2. 用 `&` 分隔键值对；没有 `=` 的键（如 `flag`）值为空字符串 `''`；`empty=` 同样得到 `''`。
-          3. 键和值都做 `decodeURIComponent` 解码；解码前先把 `+` 替换为空格
-             （`name=hello+world` → `'hello world'`，`city=%E5%8C%97%E4%BA%AC` → `'北京'`）。
-          4. 同一个键出现多次时：第一次是字符串，第二次起该键变为数组，按出现顺序收集
-             （`tag=js&tag=ts` → `['js', 'ts']`）。
-          5. 忽略空段（例如 `a=1&&b=2`）。
-          6. 只修改 `parse.js`，不要改 `test.js`。
+          1. 空文本返回空数组 `[]`（0 行）。
+          2. 字段之间用 `,` 分隔；记录之间用 `\n` 或 `\r\n` 分隔；最后一条记录可以没有换行符。
+          3. 文本末尾的换行符只是结束符，不会多出一行：`a,b` 换行 `c,d` 换行，是 2 行而不是 3 行。
+          4. 中间的空行算一行、且只含一个空字段：`a` 换行 空行 换行 `b` → `[["a"],[""],["b"]]`。
+          5. 空字段原样保留：`a,,b` → `["a","","b"]`；以逗号结尾的行最后一个字段是空字符串；`,,` 这样的一行是 3 个空字段。空文本除外（见第 1 条）。
+          6. 以双引号开头的字段是引号字段：里面可以包含逗号、换行符；两个连续双引号表示一个字面双引号；以双引号结束。
+             例：`a,"b,c",d` → `["a","b,c","d"]`；`"say ""hi""",x` → `["say \"hi\"","x"]`。
+          7. 引号字段内的换行保留，但若写成 `\r\n`（CRLF）要统一成 `\n`：`a,"x` CRLF `y"` → `["a","x\ny"]`。
+          8. 不带引号的字段不做 trim，空白原样保留；出现在字段中间的引号是普通字符：
+             例：空格 `a` 空格 `,` 空格 `b"c` 空格 → `[" a "," b\"c "]`。
+          9. 引号字段 `""` 是一个空字段，如 `"",a` → `["","a"]`。
+          10. 只修改 `parse.js`，不要新增或修改其它文件（测试文件会在你完成之后才注入工作区）。
