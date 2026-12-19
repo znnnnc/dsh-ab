@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-ab · 改了 Skill 到底变好了没有？跑一遍 A/B 看一张卡</title>
+<meta name="description" content="dsh-ab 是一个本地 CLI：把同一个任务放在两套 Agent 配置（提示词 / Skill / 模型）下各跑一遍，自动判对错，输出通过率、耗时、token、成本对比卡。零依赖，不上传数据。">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:#0d1117;color:#e6edf3;font:16px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+a{color:#58a6ff;text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:920px;margin:0 auto;padding:0 20px}
+header{padding:56px 0 28px}
+.kicker{display:inline-block;font-size:13px;color:#8b949e;border:1px solid #30363d;border-radius:999px;padding:3px 12px;margin-bottom:18px}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.2;margin:0 0 14px;letter-spacing:-.5px}
+h1 .hl{color:#3fb950}
+.lede{font-size:18px;color:#c9d1d9;max-width:720px;margin:0 0 26px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-block;padding:10px 18px;border-radius:8px;font-weight:600;font-size:15px;border:1px solid #30363d;background:#161b22;color:#e6edf3}
+.btn.primary{background:#238636;border-color:#2ea043;color:#fff}
+.btn:hover{text-decoration:none;filter:brightness(1.12)}
+section{padding:26px 0;border-top:1px solid #21262d}
+h2{font-size:22px;margin:0 0 14px}
+p{margin:0 0 12px}
+.muted{color:#8b949e}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0 8px}
+.card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:16px 18px}
+.card .k{font-size:13px;color:#8b949e}
+.card .v{font-size:34px;font-weight:700;line-height:1.25;margin:2px 0}
+.card .n{font-size:13px;color:#8b949e}
+.good{color:#3fb950}.bad{color:#f85149}.flat{color:#d29922}
+pre{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:14px 16px;overflow-x:auto;font:14px/1.6 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;margin:12px 0}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:.94em}
+p code,li code{background:#161b22;border:1px solid #30363d;border-radius:5px;padding:1px 6px}
+ul{padding-left:22px;margin:0 0 12px}
+li{margin:4px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:10px 0 6px;background:#161b22;border:1px solid #30363d;border-radius:10px;overflow:hidden}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid #21262d}
+th{color:#8b949e;font-weight:500;font-size:12px}
+tr:last-child td{border-bottom:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.note{font-size:14px;color:#8b949e;border-left:3px solid #30363d;padding:4px 0 4px 12px;margin:10px 0}
+footer{padding:28px 0 48px;border-top:1px solid #21262d;color:#8b949e;font-size:13px}
+@media (max-width:720px){.cards{grid-template-columns:1fr}.two{grid-template-columns:1fr}header{padding-top:36px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">开源 · MIT · 零第三方依赖 · 本机运行</div>
+  <h1>改了 Agent 的 Skill / 提示词，<br>到底<span class="hl">变好了没有</span>？</h1>
+  <p class="lede">凭感觉聊两句说明不了问题。<code>dsh-ab</code> 把同一个任务放在两套配置下各跑一遍，自动判对错，给你一张对比卡：通过率、耗时、token、花费，以及一句结论。</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/znnnnc/dsh-ab">GitHub 仓库</a>
+    <a class="btn" href="demo/report.html">看真实对比卡 →</a>
+    <a class="btn" href="https://www.npmjs.com/package/dsh-ab">npm</a>
+  </div>
+</header>
+
+<section>
+  <h2>一次真实结果</h2>
+  <p>同一道 CSV 解析题，同一个模型。只给一句模糊需求时，12 个边界用例错 1 个；多给一份写清边界规则的说明（<code>HINTS.md</code>，相当于加了一条 Skill）后全对。测试文件在 agent 跑完后才注入，baseline 没法提前看到。</p>
+  <div class="cards">
+    <div class="card"><div class="k">no-spec · 通过率</div><div class="v bad">0%</div><div class="n">0/1 次通过</div></div>
+    <div class="card"><div class="k">with-spec · 通过率</div><div class="v good">100%</div><div class="n">1/1 次通过</div></div>
+    <div class="card"><div class="k">通过率变化</div><div class="v good">+100 pts</div><div class="n">candidate 更好</div></div>
+  </div>
+  <table>
+    <thead><tr><th>variant</th><th>pass</th><th>平均耗时</th><th>tokens in / out</th><th>估算成本</th></tr></thead>
+    <tbody>
+      <tr><td><code>no-spec</code></td><td>0/1 (0%)</td><td>18.1 s</td><td>199 / 158 · cache 9472</td><td>0.0014 CNY</td></tr>
+      <tr><td><code>with-spec</code></td><td>1/1 (100%)</td><td>25.2 s</td><td>240 / 94 · cache 12288</td><td>0.0009 CNY</td></tr>
+    </tbody>
+  </table>
+  <p><a href="demo/report.html">打开完整的单文件对比卡 →</a> <span class="muted">（就是 <code>dsh-ab run</code> 实际输出的样子）</span></p>
+  <div class="note">只有 1 道题、每边 1 次（trials=1），这只是「这道题上」的差距，不能当成普遍结论。想稳一点，用 trials ≥ 3、多道题再跑。dsh-ab 每次都会在报告里提醒这一点。</div>
+</section>
+
+<section>
+  <h2>30 秒跑起来</h2>
+  <pre><code>npx dsh-ab init my-ab              # 生成示例 ab.yaml 和 2 个小任务
+npx dsh-ab validate my-ab/ab.yaml  # 校验配置，不调用模型
+npx dsh-ab run my-ab/ab.yaml       # 跑 A/B：真实调用模型，输出终端对比表 + ab-report.html
+
+# 内置 6 个任务包，一键生成自己的 A/B 工程：
+npx dsh-ab packs                                   # 查看全部任务包
+npx dsh-ab init --pack code-review my-review-ab    # 按审查 Skill 审代码
+</code></pre>
+  <p class="muted">需要 Node.js ≥ 22。零第三方依赖，没有 npm install 步骤，也没有数据上传。默认示例会真实调用模型（保持 <code>trials: 1</code> 先控制花费）；不想调模型，克隆仓库后跑 <code>node src/cli.js run examples/command-demo/ab.yaml</code>，零成本看一张完整对比卡。</p>
+</section>
+
+<section>
+  <h2>它做什么，不做什么</h2>
+  <div class="two">
+    <div>
+      <p><strong>它做：</strong></p>
+      <ul>
+        <li>同一个任务 × 两套配置（A / B），每遍都在全新临时工作区里独立跑；</li>
+        <li>用确定性检查（文件是否存在、包含文本、JSON 字段、正则、退出码）判通过，不用 LLM 当裁判；</li>
+        <li>汇总通过率、平均耗时、token 用量与可选成本估算；</li>
+        <li>输出终端表格、单文件 HTML 对比卡、可直接贴 PR 的 Markdown 表格；</li>
+        <li>适配器：DSH（已实测）、Codex、Claude Code、Cursor（按公开文档编写，用假 CLI 验证过参数与输出解析）、以及任意命令。</li>
+      </ul>
+    </div>
+    <div>
+      <p><strong>它不做 / 不适合：</strong></p>
+      <ul>
+        <li>不是聊天机器人，也不是模型排行榜；</li>
+        <li>只适合能自动判对错的题（写函数、修 bug、按规则审代码）；写文章这类仍要人看；</li>
+        <li>只比较两个方案（baseline / candidate）；</li>
+        <li><code>trials=1</code> 时一道题就可能翻转结论，报告里会明确提示样本不足；</li>
+        <li>隐藏测试只是「跑的时候看不到」，不是安全边界。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>为什么值得试</h2>
+  <ul>
+    <li><strong>省时间</strong>：改提示词 / Skill 后不用再靠感觉判断；</li>
+    <li><strong>可比</strong>：也能比两个模型或两个工具，题目与检查不变；</li>
+    <li><strong>透明</strong>：每个数字都能在终端复现，HTML 报告单文件、无脚本、无外链；</li>
+    <li><strong>轻</strong>：一个 CLI，无后端、无账号、无数据库。</li>
+  </ul>
+</section>
+
+<footer>
+  <p>dsh-ab · MIT License · <a href="https://github.com/znnnnc/dsh-ab">github.com/znnnnc/dsh-ab</a> · <a href="https://www.npmjs.com/package/dsh-ab">npm: dsh-ab</a></p>
+  <p>问题、任务包、适配器 PR 都欢迎。如果对你的工作有用，点个 star 能让更多人看到。</p>
+</footer>
+
+</div>
+</body>
+</html>

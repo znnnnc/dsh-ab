@@ -1,18 +1,40 @@
 # dsh-ab
 
-[English](README.en.md) | 中文
+[![npm](https://img.shields.io/npm/v/dsh-ab)](https://www.npmjs.com/package/dsh-ab)
+[![CI](https://github.com/znnnnc/dsh-ab/actions/workflows/ci.yml/badge.svg)](https://github.com/znnnnc/dsh-ab/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[English](README.en.md) | 中文 · [在线示例报告](https://znnnnc.github.io/dsh-ab/demo/report.html) · [项目主页](https://znnnnc.github.io/dsh-ab/)
 
 **改了 Agent 的 Skill / 预设 / 配置，到底变好了没有？跑一遍 A/B，看一张卡。**
 
 `dsh-ab` 是一个本地 CLI：同一组任务，在两套配置（baseline / candidate）下各跑一遍，用确定性检查判通过率，输出终端对比表 + 单文件 HTML 对比卡 + 可直接贴进 PR 的 Markdown 表格。支持 DSH、Codex、Claude Code、Cursor 与任意命令行 Agent；零第三方依赖，不用 LLM 当裁判，不上传数据。
 
+![dsh-ab 真实对比卡：no-spec 0/1 通过，with-spec 1/1 通过，candidate 更好 +100 pts](docs/demo/hero.png)
+
 ## 一分钟看懂
 
 你给 AI 编程助手加了一条 Skill 或改了一段提示词，它到底变聪明了没有？凭感觉聊两句不算数。`dsh-ab` 帮你做一次对比实验：准备一道能自动判对错的小考题（比如写一个处理 CSV 的函数），让 AI 分别在「原来的配置」和「改后的配置」下各做一遍，自动跑测试改卷，再算耗时、token 和花费，最后给你一张对比卡和一句结论：改后更好 / 原来更好 / 打平。
 
-一次真实结果：同一道 CSVParser 题，只给一句模糊要求时 12 个用例错 1 个（0/1 通过）；多给一份写清边界规则的说明（相当于一条 Skill）后全对（1/1 通过）。
+一次真实结果：同一道 CSVParser 题，只给一句模糊要求时 12 个用例错 1 个（0/1 通过）；多给一份写清边界规则的说明（相当于一条 Skill）后全对（1/1 通过）。[点开这次运行的完整对比卡 →](https://znnnnc.github.io/dsh-ab/demo/report.html)
 
 它不是什么：不是聊天机器人，也不是模型排行榜；只适合能自动判对错的题（写函数、修 bug、按规则审代码），写文章这类仍需人看。
+
+**30 秒看到效果**（不调模型、不花钱，零成本演示）：
+
+```bash
+git clone https://github.com/znnnnc/dsh-ab && cd dsh-ab
+node src/cli.js run examples/command-demo/ab.yaml   # 生成 ab-report.html + ab-report.md
+```
+
+**用真实模型跑你自己的 A/B**（Node.js ≥ 22）：
+
+```bash
+npx dsh-ab init my-ab              # 生成 ab.yaml 和 2 个小任务
+npx dsh-ab validate my-ab/ab.yaml  # 校验配置，不调用模型
+npx dsh-ab run my-ab/ab.yaml       # 真实调用模型，生成终端对比表 + ab-report.html
+npx dsh-ab packs                   # 查看 6 个内置任务包（fix-bug、code-review、security-review 等）
+```
 
 ## 它解决什么
 

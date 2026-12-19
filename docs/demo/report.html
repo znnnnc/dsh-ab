@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-ab 对比卡 · no-spec vs with-spec</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#0d1117;color:#e6edf3;font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.card{max-width:760px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:14px;padding:24px}
+h1{font-size:18px;margin:0 0 2px}
+.sub{color:#8b949e;font-size:13px;margin-bottom:18px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+.metric{background:#0d1117;border:1px solid #30363d;border-radius:10px;padding:12px 14px}
+.metric .k{color:#8b949e;font-size:12px}
+.metric .v{font-size:26px;font-weight:700;margin-top:2px}
+.metric .n{color:#8b949e;font-size:12px}
+.good{color:#3fb950}.bad{color:#f85149}.flat{color:#d29922}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #30363d}
+th{color:#8b949e;font-weight:500;font-size:12px}
+td.task{font-family:ui-monospace,Consolas,monospace}
+.verdict{font-size:15px;font-weight:600;padding:10px 12px;border-radius:8px;background:#0d1117;border:1px solid #30363d;margin-bottom:12px}
+.stats{font-size:13px;color:#8b949e;padding:8px 12px;border:1px dashed #30363d;border-radius:8px;margin-bottom:12px}
+.foot{color:#8b949e;font-size:12px;border-top:1px solid #30363d;padding-top:12px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>dsh-ab · A/B 对比卡</h1>
+  <div class="sub">no-spec (baseline) → with-spec (candidate)</div>
+  <div class="grid">
+    <div class="metric"><div class="k">no-spec · 通过率</div><div class="v">0%</div><div class="n">0/1 次通过</div></div>
+    <div class="metric"><div class="k">with-spec · 通过率</div><div class="v">100%</div><div class="n">1/1 次通过</div></div>
+    <div class="metric"><div class="k">通过率变化</div><div class="v good">+100 pts</div><div class="n">candidate 更好</div></div>
+  </div>
+  <table>
+    <thead><tr><th>task</th><th>no-spec</th><th>with-spec</th><th>结论</th></tr></thead>
+    <tbody>
+<tr><td class="task">csv-parser</td><td>0/1</td><td>1/1</td><td class="good">变好</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>variant</th><th>平均耗时</th><th>tokens (in / out)</th><th>估算成本</th></tr></thead>
+    <tbody>
+      <tr><td class="task">no-spec</td><td>18136 ms</td><td>199 / 158 · cache 9472</td><td>0.0014 CNY</td></tr>
+      <tr><td class="task">with-spec</td><td>25191 ms</td><td>240 / 94 · cache 12288</td><td>0.0009 CNY</td></tr>
+    </tbody>
+  </table>
+  <div class="verdict">结论：candidate 更好（通过率 +100 pts）</div>
+  <div class="stats">统计提示：trials=1（每道题仅跑 1 次） → 样本不足，无法判断差异是否稳定；建议 trials ≥ 3 且多道题。</div>
+  <div class="foot">本地生成，无数据上传 · 单文件报告，可离线打开</div>
+</div>
+</body>
+</html>

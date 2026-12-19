@@ -1,10 +1,32 @@
 # dsh-ab
 
-English | [中文](README.md)
+[![npm](https://img.shields.io/npm/v/dsh-ab)](https://www.npmjs.com/package/dsh-ab)
+[![CI](https://github.com/znnnnc/dsh-ab/actions/workflows/ci.yml/badge.svg)](https://github.com/znnnnc/dsh-ab/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+English | [中文](README.md) · [Live example report](https://znnnnc.github.io/dsh-ab/demo/report.html) · [Project page](https://znnnnc.github.io/dsh-ab/)
 
 **You changed an agent's Skill / preset / config — did it actually get better? Run an A/B and look at one card.**
 
 `dsh-ab` is a local CLI: run the same set of tasks under two configs (baseline / candidate), score them with deterministic checks, and get a terminal comparison table, a single-file HTML comparison card, and a GitHub-flavored Markdown table ready to paste into a PR comment. It works with DSH, Codex, Claude Code, Cursor and any command-line agent. Zero third-party dependencies, no LLM-as-a-judge, nothing uploaded.
+
+![dsh-ab real comparison card: no-spec 0/1 pass, with-spec 1/1 pass, candidate wins by 100 pts](docs/demo/hero.png)
+
+**See it in 30 seconds** (no model calls, no cost):
+
+```bash
+git clone https://github.com/znnnnc/dsh-ab && cd dsh-ab
+node src/cli.js run examples/command-demo/ab.yaml   # writes ab-report.html + ab-report.md
+```
+
+**Run your own A/B with a real model** (Node.js ≥ 22):
+
+```bash
+npx dsh-ab init my-ab              # generate ab.yaml and two small tasks
+npx dsh-ab validate my-ab/ab.yaml  # validate the config; no model calls
+npx dsh-ab run my-ab/ab.yaml       # real model calls; terminal table + ab-report.html
+npx dsh-ab packs                   # list the six built-in task packs
+```
 
 ## What it solves
 
