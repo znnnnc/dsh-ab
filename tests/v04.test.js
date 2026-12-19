@@ -115,8 +115,8 @@ test('three-variant terminal, markdown and HTML reports render one column per va
 test('findOnPath and detectAgentCli resolve PATH, PATHEXT and adapter env overrides', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ab-doc-'));
   try {
-    fs.writeFileSync(path.join(dir, 'toolx.cmd'), '@echo off\r\n');
-    fs.writeFileSync(path.join(dir, 'codex.cmd'), '@echo off\r\n');
+    fs.writeFileSync(path.join(dir, 'toolx.CMD'), '@echo off\r\n');
+    fs.writeFileSync(path.join(dir, 'codex.CMD'), '@echo off\r\n');
     const env = { PATH: dir, PATHEXT: '.CMD' };
     assert.equal(findOnPath('toolx', env, 'win32'), path.join(dir, 'toolx.CMD'));
     assert.equal(findOnPath('missing', env, 'win32'), null);
@@ -129,10 +129,10 @@ test('findOnPath and detectAgentCli resolve PATH, PATHEXT and adapter env overri
     assert.equal(fromPath.source, 'path');
     assert.equal(fromPath.path, path.join(dir, 'codex.CMD'));
 
-    const fromEnv = detectAgentCli('codex', { ...env, DSH_AB_CODEX_CMD: path.join(dir, 'toolx.cmd') }, 'win32');
+    const fromEnv = detectAgentCli('codex', { ...env, DSH_AB_CODEX_CMD: path.join(dir, 'toolx.CMD') }, 'win32');
     assert.equal(fromEnv.found, true);
     assert.equal(fromEnv.source, 'env');
-    assert.equal(fromEnv.path, path.join(dir, 'toolx.cmd'));
+    assert.equal(fromEnv.path, path.join(dir, 'toolx.CMD'));
 
     const badEnv = detectAgentCli('claude', { ...env, DSH_AB_CLAUDE_CMD: path.join(dir, 'gone.cmd') }, 'win32');
     assert.equal(badEnv.found, false);
@@ -185,7 +185,7 @@ test('doctorReport checks Node, CLIs and the config without calling any model', 
     const noDsh = doctorReport({ configPath: dshCfg, env: { PATH: dir, PATHEXT: '.CMD' }, platform: 'win32', nodeVersion: '22.0.0' });
     assert.equal(noDsh.config.adapters[0].ok, false);
     assert.match(noDsh.config.adapters[0].detail, /dsh 不可用/);
-    fs.writeFileSync(path.join(dir, 'dsh.cmd'), '@echo off\r\n');
+    fs.writeFileSync(path.join(dir, 'dsh.CMD'), '@echo off\r\n');
     const withDsh = doctorReport({ configPath: dshCfg, env: { PATH: dir, PATHEXT: '.CMD' }, platform: 'win32', nodeVersion: '22.0.0' });
     assert.equal(withDsh.config.adapters[0].ok, true);
     assert.match(withDsh.config.adapters[0].detail, /PATH → /);
