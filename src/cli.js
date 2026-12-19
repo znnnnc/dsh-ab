@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseYaml } from './yaml.js';
-import { runAb, normalizeConfig, resolvePostRunFiles, taskTurns } from './runner.js';
+import { runAb, normalizeConfig, resolvePostRunFiles, taskTurns, variantMeta } from './runner.js';
 import { createAdapter } from './adapters/index.js';
 import { summarize, compare } from './compare.js';
 import { formatText, renderHtml, renderMarkdown } from './report.js';
+import { doctorReport, formatDoctor } from './doctor.js';
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -15,10 +16,13 @@ const PACKS_DIR = path.join(PKG_DIR, 'packs');
 const HELP = `dsh-ab — 给 agent 的 Skill / 预设 / 配置 / 模型做 A/B 对比的本地 CLI
 
 用法:
-  dsh-ab init [dir]             在当前目录（或 dir）生成示例 ab.yaml 和 fixtures
+  dsh-ab init [dir]             生成示例 ab.yaml 和 fixtures（默认是零成本 command adapter 示例，
+                                直接 run 就能出对比卡，不调用模型）
   dsh-ab init --pack <name> [dir]
                                 生成指定任务包（ab.yaml + fixtures + solution）
   dsh-ab packs                  列出内置任务包
+  dsh-ab doctor [ab.yaml]       检查环境：Node 版本、PATH 上的 dsh/codex/claude/cursor、
+                                配置是否有效（不调用模型）
   dsh-ab run [ab.yaml] [--out report.html] [--format html|markdown|both]
                                 运行 A/B，打印终端表并写出对比卡（默认单文件 HTML；
                                 markdown 是可直接贴进 PR 评论 / CI summary 的表格）
@@ -78,6 +82,7 @@ function cmdInit(dirArg, packName) {
   const copied = [];
   for (const rel of walkFiles(src)) {
     if (packName && rel === 'README.md') continue;
+    if (/^ab-report\.(html|md)$/i.test(rel)) continue;
     const dest = path.join(dir, rel);
     if (fs.existsSync(dest)) { console.log('skip (exists): ' + rel); continue; }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -88,7 +93,9 @@ function cmdInit(dirArg, packName) {
   for (const c of copied) console.log('  + ' + c);
   if (!copied.length) console.log('  （没有文件被改动）');
   if (packName) console.log(`包说明: packs/${packName}/README.md（仓库内）；solution/ 是参考解，不属于运行必需。`);
-  console.log('下一步: 编辑 ab.yaml 里的任务和 candidate 配置，然后运行 dsh-ab run ab.yaml');
+  console.log('下一步: 先直接运行 dsh-ab run ab.yaml 看零成本示例（command adapter，不调用模型）；');
+  console.log('        dsh-ab doctor ab.yaml 可检查本机 Node / CLI 环境（同样不调用模型）；');
+  console.log('        要测真实 agent 时，把 ab.yaml 的 adapter.type 改成 dsh / codex / claude / cursor 并补上 variant 的 model 等配置。');
 }
 
 function loadConfig(configPath) {
@@ -158,7 +165,7 @@ async function cmdRun(configPath, outPath, format = 'html') {
   const summary = summarize(results, cfg);
   const cmp = compare(summary);
   console.log('');
-  const meta = { generatedAt: new Date().toISOString(), currency: cfg.pricing && cfg.pricing.currency ? String(cfg.pricing.currency) : '' };
+  const meta = { generatedAt: new Date().toISOString(), currency: cfg.pricing && cfg.pricing.currency ? String(cfg.pricing.currency) : '', adapterName: adapter.name, variants: variantMeta(cfg) };
   console.log(formatText(cmp, meta));
   const html = renderHtml(cmp, meta);
   const md = renderMarkdown(cmp, meta);
@@ -167,6 +174,15 @@ async function cmdRun(configPath, outPath, format = 'html') {
   const mdOut = format === 'html' ? null : baseOut && format === 'markdown' ? baseOut : baseOut && format === 'both' ? baseOut.replace(/\.html?$/i, '') + '.md' : path.join(dir, 'ab-report.md');
   if (htmlOut && format !== 'markdown') { fs.mkdirSync(path.dirname(htmlOut), { recursive: true }); fs.writeFileSync(htmlOut, html, 'utf8'); console.log(`report: ${htmlOut}`); }
   if (mdOut) { fs.mkdirSync(path.dirname(mdOut), { recursive: true }); fs.writeFileSync(mdOut, md, 'utf8'); console.log(`markdown: ${mdOut}`); }
+}
+
+function cmdDoctor(configPath) {
+  let p = configPath;
+  if (p && !fs.existsSync(path.resolve(p))) fail(`找不到配置文件: ${path.resolve(p)}`);
+  if (!p && fs.existsSync(path.resolve('ab.yaml'))) p = 'ab.yaml';
+  const rep = doctorReport({ configPath: p });
+  console.log(formatDoctor(rep));
+  if (!rep.node.ok || (rep.config && rep.config.status === 'invalid')) process.exit(1);
 }
 
 const args = process.argv.slice(2);
@@ -186,6 +202,8 @@ if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
   cmdInit(rest[0], pack);
 } else if (cmd === 'validate') {
   cmdValidate(args[1]);
+} else if (cmd === 'doctor') {
+  cmdDoctor(args[1]);
 } else if (cmd === 'run') {
   let out;
   let format;

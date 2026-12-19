@@ -2,6 +2,22 @@
 
 All notable changes to `dsh-ab` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-19
+
+### Added
+
+- **Multi-variant comparison**: `variants` now accepts 2 or more entries (`[baseline, candidate, ...extra]`). The baseline is always the first; every other variant is a challenger, and the verdict picks the challenger with the largest pass-rate gain over the baseline (`RESULT: <id> wins (+N pts)` / `baseline wins` / `tie`; the pts value is always best challenger − baseline). Terminal, Markdown and HTML reports grow one column per variant; the 2-variant output format is unchanged.
+- **Adapter & model in reports**: variant tables in the terminal, Markdown and HTML report now show each variant's adapter (`platform` / `adapter.type`, default `dsh`) and model (`variant.model` → `adapter.model` → `adapter.modelName`, `-` when absent), so cross-platform mixed runs are readable at a glance.
+- **`dsh-ab doctor [ab.yaml]`**: local environment check with no model calls. Reports the Node version (≥ 22 required), whether `dsh` / `codex` / `claude` / `cursor-agent` are available (PATH scan incl. Windows `PATHEXT`, plus the `DSH_AB_*_CMD` / `DSH_NODE_EXECUTABLE` + `DSH_INSTALL_DIR` overrides), and validates the config if one is given or `./ab.yaml` exists. Exits non-zero when Node is too old or a config is missing / invalid.
+- **Zero-cost `init` template**: `dsh-ab init` now generates a `command`-adapter demo — baseline is an `echo` placeholder (0/2), candidate is `node write.js` (2/2) — so `init` → `validate` → `run` produces a full comparison card without calling any model or external CLI. `init` also skips stale `ab-report.html` / `ab-report.md` files and documents how to switch `adapter.type` to a real agent.
+- `tests/v04.test.js` (10 tests) covering 3-variant compare/report, `variantMeta`, `doctor`, `PATH`/`PATHEXT` detection and the zero-cost `init` flow.
+
+### Changed
+
+- `compare()` accepts 2+ variant summaries (baseline first); `normalizeConfig` requires at least 2 distinct variant ids.
+- README / README.en: zero-cost quick start, `doctor` docs, multi-variant and adapter/model sections, updated tests (11 files, 78 tests) and limitations; language switch made prominent at the top of both files; `docs/index.html` gains an English summary section and updated quick start.
+- `docs/GITHUB-ACTION.md` uses `@v0.4.0` and documents multi-variant cards and the zero-cost template.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

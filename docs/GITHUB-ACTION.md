@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: your-org/dsh-ab@v0.3.0
+      - uses: your-org/dsh-ab@v0.4.0
         id: ab
         with:
           config: ab.yaml          # 相对仓库根目录的路径
@@ -80,6 +80,8 @@ Job Summary 已经会自动显示对比卡。若还想在 PR 里发一条评论�
 
 ## 说明
 
+- **多 variant**：`ab.yaml` 里写 2 个及以上 variant 时，Markdown 对比卡与 HTML 报告会自动扩展为每个 variant 一列，并显示各自的 adapter / model；`--format both` 同时输出 `.html` 与 `.md`。
+- **先零成本验证**：`npx dsh-ab init` 生成的模板是 `command` adapter 的零成本示例，不配置任何密钥也能把它放进 CI 跑通整条链路（`dsh-ab run ab.yaml` 即出卡，不需要外部 CLI）。
 - **不改你的工作区**：每个 task × variant × trial 都在临时目录的 fixture 副本里跑，报告文件才会写到 `out` / 配置目录。
 - **不会因为 candidate 输而让 CI 失败**：`dsh-ab run` 的退出码只表示「配置/运行本身是否出错」。想按结果卡门禁，可在下一步读 `--format markdown` 的输出文件或自行扩展。
 - **密钥**：API key 用仓库 Secrets 传入，不要写进 `ab.yaml`。来自 fork 的 PR 拿不到 Secrets，所以建议在 `push` / `workflow_dispatch` 上跑，或只在受信任分支上跑。

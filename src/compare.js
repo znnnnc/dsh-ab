@@ -84,20 +84,49 @@ export function computeStats(perTask) {
   return { trials, tasks: n, meanDelta: mean, sd, se, z, verdict };
 }
 
+// Two or more variants: variants[0] is the baseline, every later variant is a
+// challenger. `candidate` in the result is the strongest challenger (the second
+// variant when there are only two), so the original two-variant shape is kept.
 export function compare(summaries) {
   const ids = Object.keys(summaries);
-  if (ids.length !== 2) throw new Error('compare needs exactly two variants');
-  const [baselineId, candidateId] = ids;
+  if (ids.length < 2) throw new Error('compare needs at least two variants (baseline first, then candidates)');
+  const [baselineId, ...otherIds] = ids;
   const base = summaries[baselineId];
-  const cand = summaries[candidateId];
   const rate = (s) => (s.total ? s.passed / s.total : 0);
+  let candidateId = otherIds[0];
+  for (const id of otherIds) {
+    if (rate(summaries[id]) > rate(summaries[candidateId])) candidateId = id;
+  }
+  const cand = summaries[candidateId];
   const perTask = Object.keys(base.perTask).map((taskId) => {
     const b = base.perTask[taskId];
     const c = cand.perTask[taskId];
     const d = rate(c) - rate(b);
-    return { taskId, baseline: b, candidate: c, deltaPassRate: d, change: d > 0 ? 'improved' : d < 0 ? 'regressed' : 'same' };
+    const cells = {};
+    for (const id of ids) {
+      const cell = summaries[id].perTask[taskId];
+      const dd = rate(cell) - rate(b);
+      cells[id] = { passed: cell.passed, total: cell.total, deltaPassRate: dd, change: dd > 0 ? 'improved' : dd < 0 ? 'regressed' : 'same' };
+    }
+    return { taskId, baseline: b, candidate: c, cells, deltaPassRate: d, change: d > 0 ? 'improved' : d < 0 ? 'regressed' : 'same' };
   });
   const deltaPassRate = cand.passRate - base.passRate;
   const winner = deltaPassRate > 0 ? 'candidate' : deltaPassRate < 0 ? 'baseline' : 'tie';
-  return { baselineId, candidateId, baseline: base, candidate: cand, perTask, deltaPassRate, winner, stats: computeStats(perTask) };
+  const variants = ids.map((id) => {
+    const s = summaries[id];
+    const d = s.passRate - base.passRate;
+    return { variantId: id, summary: s, deltaPassRate: d, isBaseline: id === baselineId };
+  });
+  return {
+    baselineId,
+    candidateId,
+    variantIds: ids,
+    variants,
+    baseline: base,
+    candidate: cand,
+    perTask,
+    deltaPassRate,
+    winner,
+    stats: computeStats(perTask),
+  };
 }

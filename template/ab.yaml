@@ -1,11 +1,17 @@
-# dsh-ab 示例配置：两个小任务，比较 baseline 与 candidate 两套配置。
-# 运行：node src/cli.js run ab.yaml
-# 每跑一次都会调用模型；先用 trials: 1 确认流程，别一上来就跑大规模试验。
+# dsh-ab 示例配置：零成本、不调用模型就能跑通（command adapter）。
+# 直接运行：dsh-ab run ab.yaml（或 node src/cli.js run ab.yaml）
+# baseline 模拟「什么都不做」，candidate 模拟「把任务做完」，所以立刻能看到
+# 0/2 vs 2/2 的对比卡，先确认链路是通的。
+#
+# 要测真实 agent（DeepSeek Harness / Codex / Claude Code / Cursor）：
+#   1) 把 adapter.type 改成 dsh / codex / claude / cursor（删掉 command 那行）
+#   2) 在 variant 上写 model（可选）、profile、files/env（要注入的 Skill / 配置）
+#   3) 需要 2 个以上 variant 就照着再加一段，对比表会自动多一列
+# 详见 README.md 的「适配器」与「多 variant」两节。
 adapter:
-  type: dsh
-  profile: headless
+  type: command
 trials: 1
-timeoutMs: 180000
+timeoutMs: 30000
 tasks:
   - id: json-version
     prompt: "在 input.json 中把 version 字段从 1.0.0 改成 2.0.0，并把结果写到 out/result.json（保持 JSON 格式，其他字段不变）。"
@@ -35,11 +41,9 @@ tasks:
         text: "TODO"
 variants:
   - id: baseline
-    profile: headless
+    command: 'echo "simulated baseline: does nothing"'
   - id: candidate
-    profile: headless
-    env:
-      DSH_AB_VARIANT: candidate
-    files:
-      - path: .dsh-ab/variant.md
-        content: "candidate variant marker"
+    command: 'node write.js'
+  # 想要 3 个以上 variant 时，照着下面再加一段即可（自动多一列，结论取最佳 challenger）：
+  # - id: candidate-2
+  #   command: 'node write.js'

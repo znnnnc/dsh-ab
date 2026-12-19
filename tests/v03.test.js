@@ -89,9 +89,9 @@ test('renderMarkdown emits GitHub-flavored tables, verdict and stat hint', () =>
   cmp.candidate.cost = 0.0009;
   const md = renderMarkdown(cmp, { currency: 'CNY', generatedAt: '2026-12-19T00:00:00.000Z' });
   assert.match(md, /^### dsh-ab · A\/B result: `baseline` vs `candidate`/);
-  assert.match(md, /\| variant \| pass \| avg ms \| tokens in\/out \| est\. cost \|/);
-  assert.match(md, /\| `baseline` \| 2\/2 \(100%\) \| 1000 \| 150\/30 \| 0\.0014 CNY \|/);
-  assert.match(md, /\| `candidate` \| 2\/2 \(100%\) \| 1000 \| 180\/37 \| 0\.0009 CNY \|/);
+  assert.match(md, /\| variant \| pass \| avg ms \| tokens in\/out \| adapter \| model \| est\. cost \|/);
+  assert.match(md, /\| `baseline` \| 2\/2 \(100%\) \| 1000 \| 150\/30 \| - \| - \| 0\.0014 CNY \|/);
+  assert.match(md, /\| `candidate` \| 2\/2 \(100%\) \| 1000 \| 180\/37 \| - \| - \| 0\.0009 CNY \|/);
   assert.match(md, /\| `t1` \| 1\/1 \| 1\/1 \| same \|/);
   assert.match(md, /\*\*RESULT: tie \(0 pts\)\*\*/);
   assert.match(md, /> 统计提示：trials=1/);

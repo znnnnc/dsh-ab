@@ -21,10 +21,9 @@ test('parseScalar handles types', () => {
 test('parseYaml parses the bundled template', () => {
   const text = fs.readFileSync(path.join(ROOT, 'template', 'ab.yaml'), 'utf8');
   const cfg = parseYaml(text);
-  assert.equal(cfg.adapter.type, 'dsh');
-  assert.equal(cfg.adapter.profile, 'headless');
+  assert.equal(cfg.adapter.type, 'command');
   assert.equal(cfg.trials, 1);
-  assert.equal(cfg.timeoutMs, 180000);
+  assert.equal(cfg.timeoutMs, 30000);
   assert.equal(cfg.tasks.length, 2);
   assert.equal(cfg.tasks[0].id, 'json-version');
   assert.equal(cfg.tasks[0].fixture, 'fixtures/json-task');
@@ -34,8 +33,7 @@ test('parseYaml parses the bundled template', () => {
   assert.equal(cfg.variants.length, 2);
   assert.equal(cfg.variants[0].id, 'baseline');
   assert.equal(cfg.variants[1].id, 'candidate');
-  assert.equal(cfg.variants[1].files[0].path, '.dsh-ab/variant.md');
-  assert.equal(cfg.variants[1].files[0].content, 'candidate variant marker');
+  assert.equal(cfg.variants[1].command, 'node write.js');
 });
 
 test('comments, block scalars, quoted keys, blank lines', () => {

@@ -4,7 +4,7 @@
 [![CI](https://github.com/znnnnc/dsh-ab/actions/workflows/ci.yml/badge.svg)](https://github.com/znnnnc/dsh-ab/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[English](README.en.md) | 中文 · [在线示例报告](https://znnnnc.github.io/dsh-ab/demo/report.html) · [项目主页](https://znnnnc.github.io/dsh-ab/)
+**中文** | [English](README.en.md) · [在线示例报告](https://znnnnc.github.io/dsh-ab/demo/report.html) · [项目主页](https://znnnnc.github.io/dsh-ab/)
 
 **改了 Agent 的 Skill / 预设 / 配置，到底变好了没有？跑一遍 A/B，看一张卡。**
 
@@ -30,9 +30,10 @@ node src/cli.js run examples/command-demo/ab.yaml   # 生成 ab-report.html + ab
 **用真实模型跑你自己的 A/B**（Node.js ≥ 22）：
 
 ```bash
-npx dsh-ab init my-ab              # 生成 ab.yaml 和 2 个小任务
+npx dsh-ab init my-ab              # 生成 ab.yaml 和 2 个小任务（零成本 command 示例）
 npx dsh-ab validate my-ab/ab.yaml  # 校验配置，不调用模型
-npx dsh-ab run my-ab/ab.yaml       # 真实调用模型，生成终端对比表 + ab-report.html
+npx dsh-ab run my-ab/ab.yaml       # 直接跑通零成本示例；换成真实模型见下方「快速开始」
+npx dsh-ab doctor my-ab/ab.yaml    # 检查本机 Node 与可用的 Agent CLI，不调用模型
 npx dsh-ab packs                   # 查看 6 个内置任务包（fix-bug、code-review、security-review 等）
 ```
 
@@ -59,29 +60,41 @@ npx dsh-ab packs                   # 查看 6 个内置任务包（fix-bug、cod
 ```bash
 npx dsh-ab init my-ab
 npx dsh-ab validate my-ab/ab.yaml
-npx dsh-ab run my-ab/ab.yaml
+npx dsh-ab run my-ab/ab.yaml       # 零成本示例：不调用模型，立刻出对比卡
+npx dsh-ab doctor my-ab/ab.yaml    # 检查本机 Node ≥ 22 与可用的 Agent CLI
 ```
 
 在仓库里直接运行（无需 install）：
 
 ```bash
-# 1) 生成示例配置 ab.yaml 和两个小任务
+# 1) 生成示例配置 ab.yaml 和两个小任务（command adapter，零成本）
 node src/cli.js init my-ab
 
 # 2) 先校验配置（不调用模型，打印将启动多少次调用）
 node src/cli.js validate my-ab/ab.yaml
 
-# 3) 运行（会真实调用模型，先保持 trials: 1）
+# 3) 运行零成本示例：不调用模型，立刻出对比表 + ab-report.html + ab-report.md
 node src/cli.js run my-ab/ab.yaml
+
+# 4) 体检本机环境（Node 版本、dsh / codex / claude / cursor-agent 是否在 PATH，不调用模型）
+node src/cli.js doctor my-ab/ab.yaml
 ```
 
 > 在 npm 包发布之前（或想用仓库最新代码时），请用 `node src/cli.js ...` 的写法。版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
-想要一个「baseline 与 candidate 真的有差别」的可复用示例，见 [`examples/real-ab/`](examples/real-ab/README.md)：同一模型、一道边界有歧义的 CSV 解析题，candidate 的工作区里多一份 `HINTS.md` 规格（相当于加了一条 Skill），测试藏在 `hidden/` 里、跑完才注入工作区；预期 candidate 通过率更高。
+**换成真实模型**：`init` 生成的 `ab.yaml` 默认是 `adapter.type: command`，candidate 用 `node write.js` 真的把两道题做对，跑完就能看到 `candidate 2/2 vs baseline 0/2` 的对比卡。要测真实 Agent，把 `adapter.type` 改成 `dsh` / `codex` / `claude` / `cursor`（或给每个 variant 写 `platform`），把 `trials` 先保持 1，再 `validate` → `doctor` → `run`。`doctor` 只做本地检查：显式传入的配置文件不存在、YAML 非法、Node < 22 都会以非 0 退出；`command` 类型不需要任何外部 CLI。
 
-运行结束后终端打印对比表并写出 `ab-report.html`（单文件、无外链、无脚本，可直接双击打开或截图分享）。
+想要一个「baseline 与 candidate 真的有差别」的真实模型示例，见 [`examples/real-ab/`](examples/real-ab/README.md)：同一模型、一道边界有歧义的 CSV 解析题，candidate 的工作区里多一份 `HINTS.md` 规格（相当于加了一条 Skill），测试藏在 `hidden/` 里、跑完才注入工作区；预期 candidate 通过率更高。
 
-`init` 生成的两个任务：改一个 JSON 字段（`json-version`）、文本替换 `TODO → DONE`（`todo-to-done`）。示例里的 candidate 与 baseline 目前是同一套 headless 配置，只多了一个标记文件与环境变量——它是可运行的结构示例，不是「candidate 一定更好」的演示。
+第二个真实例子是 `packs/code-review/`：让 Agent 按团队审查 Skill 逐条审查一段有 6 类问题的代码。没有 Skill 时 **0/1 通过**（25.2 秒，251/167 token），有 Skill 时 **1/1 通过**（9.8 秒，158/35 token），`candidate wins (+100 pts)`——多一条 Skill 不仅全对，还更快更省。对比卡截图：
+
+![code-review 对比卡](docs/demo/code-review.png)
+
+在线报告：[docs/demo/code-review-report.html](https://znnnnc.github.io/dsh-ab/demo/code-review-report.html)
+
+运行结束后终端打印对比表并写出 `ab-report.html`（单文件、无外链、无脚本，可直接双击打开或截图分享），`--format both` 时还会写出可直接贴 PR 的 `ab-report.md`。
+
+`init` 生成的两个任务：改一个 JSON 字段（`json-version`）、文本替换 `TODO → DONE`（`todo-to-done`）。baseline 是一条 `echo` 占位命令（0/2 通过），candidate 是 `node write.js`（2/2 通过），所以不调模型也能看到完整的对比卡——它演示的是数据流与报告，不是真实模型能力。
 
 ## 配置说明（ab.yaml）
 
@@ -175,6 +188,30 @@ tasks:
 - `type: command`：平台无关的逃生口。每个 variant 给一条 `command`，作为 shell 命令在临时工作区里执行；prompt 以 `DSH_AB_PROMPT` 环境变量传入（也会替换命令里的 `{prompt}` 占位符），另有 `DSH_AB_TRIAL`、`DSH_AB_VARIANT`、`DSH_AB_WORKSPACE`、`DSH_AB_TURN`（当前轮次，从 0 开始）、`DSH_AB_TURNS`（总轮数）。任何能改文件的 CLI Agent 都可以这样接进来（退出码非 0 不直接判失败，最终以检查结果为准）。
 
 核心层（YAML 解析、任务/检查、评分与对比、报告）与平台无关，DSH 只是默认 adapter。
+
+终端表、Markdown 表与 HTML 卡片都会显示每个 variant 的 **adapter**（`platform` / `adapter.type`，未设置按 `dsh`）和 **model**（`variant.model` → `adapter.model` → `adapter.modelName`，都没有则显示 `-`）；跨平台对比时一眼能看出哪一列是哪个工具、哪个模型。
+
+### 多 variant 对比（≥3 套配置）
+
+`variants` 至少 2 个；写 3 个或更多时，`baseline` 固定是第一个，其余都是 challenger，报告里每个 variant 占一列：
+
+```yaml
+variants:
+  - id: baseline
+    platform: dsh
+    model: deepseek-chat
+  - id: with-skill
+    platform: dsh
+    model: deepseek-chat
+    files: [{ path: .dsh-ab/skill.md, content: "先读规范再动手" }]
+  - id: codex-gpt
+    platform: codex
+    model: gpt-5-codex
+```
+
+- 结论沿用与 baseline 的对比：`RESULT: <id> wins (+N pts)`、`RESULT: baseline wins` 或 `RESULT: tie`；3 个及以上时胜者是相对 baseline 通过率提升最多的 challenger，`加号` 后的 pts 始终是「最佳 challenger − baseline」的差值（取整）。
+- 统计提示与 `trials > 1` 的 mean±sd / z 值也按「最佳 challenger vs baseline」计算（启发式，见「重复试验与统计提示」）。
+- 终端表、Markdown 表、HTML 卡片都自动扩展列数；2 个 variant 时的旧格式保持不变。混合平台（同一个 `ab.yaml` 里 `dsh` + `codex` + `claude`）同样支持，见下方「示例：跨平台比」。
 
 ### 多轮对话（conversation）
 
@@ -354,9 +391,10 @@ adapter:
 ```
 A/B result: baseline (baseline) vs candidate (candidate)
 
-variant        pass             avg ms     tokens in/out  
-baseline       1/2 (50%)        1000       150/30         
-candidate      2/2 (100%)       1000       180/37         
+variant        pass             avg ms     tokens in/out  adapter        model
+baseline       1/2 (50%)        1000       150/30         dsh            deepseek-chat
+candidate      2/2 (100%)       1000       180/37         codex          gpt-5-codex
+（有 pricing 时还有 cost 列）
 
 task                 baseline     candidate    change
 t1                   0/1          1/1          improved
@@ -372,15 +410,16 @@ RESULT: candidate wins (+50 pts)
 
 ```bash
 npm test
-# 等价于（10 个文件，44+ 个用例）：
-node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/packs.test.js tests/usage.test.js
+# 等价于（11 个文件，78 个用例）：
+node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/v04.test.js tests/packs.test.js tests/usage.test.js
 ```
 
-覆盖：YAML 子集解析、检查器与越界防护、聚合/对比结论与统计提示（trials=1 样本不足、一致提升显著、混合不显著、z 边界）、终端/HTML/Markdown 报告（含转义）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径/**多轮 conversation**、五个 adapter 的命令拼装、**伪造 codex/claude/cursor CLI 的端到端验证**（参数、续聊、引号转义、JSON 输出与 usage 解析、失败判定）、**伪造 dsh 的多轮 `--session-id` 续聊**、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
+覆盖：YAML 子集解析、检查器与越界防护、聚合/对比结论与统计提示（trials=1 样本不足、一致提升显著、混合不显著、z 边界）、**多 variant 聚合/对比/报告（3 列文本、Markdown、HTML，平局与 baseline 仍最好）**、终端/HTML/Markdown 报告（含转义与 adapter/model 列）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径/**多轮 conversation**、五个 adapter 的命令拼装、**伪造 codex/claude/cursor CLI 的端到端验证**（参数、续聊、引号转义、JSON 输出与 usage 解析、失败判定）、**伪造 dsh 的多轮 `--session-id` 续聊**、**`doctor` 环境体检与 PATH 探测（含 Windows PATHEXT）**、**零成本 `init` 模板可直接 run**、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
 
 ## 已知局限
 
-- 这是 0.3 版：**只支持两个 variant**（baseline、candidate）；`trials > 1` 的统计提示是启发式（逐题配对的 mean±sd 与 z 值），不是严格的显著性检验。
+- 这是 0.4 版：支持 2 个及以上 variant（baseline + 1 个或多个 challenger），但报告结论始终是「最佳 challenger vs baseline」，不做事后两两显著性检验；`trials > 1` 的统计提示是启发式（逐题配对的 mean±sd 与 z 值），不是严格的显著性检验。
+- `init` 模板默认是 `command` adapter 的零成本演示；直接 `run` 不调用任何模型，要真实调用 Agent 需自行把 `adapter.type` 改成 `dsh` / `codex` / `claude` / `cursor` 并确认对应 CLI 可用（`dsh-ab doctor` 可检查）。
 - 检查项是确定性的，适合文件产出类任务；开放式问答质量仍需人工或 LLM 评审。
 - `codex` / `claude` / `cursor` 适配器**尚未在真实 CLI 上实跑**，只用按公开文档格式编写的假 CLI 做了端到端验证；你的 CLI 版本参数不同时用 `args` 覆盖即可。
 - 多轮会话：`cursor` 不支持；`dsh` 依赖首轮 `--json` 输出里的 `sessionId`，拿不到会明确报错；`claude --continue` / `codex exec resume --last` 依赖各 CLI 在自己的工作区里保存会话。

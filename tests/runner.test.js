@@ -39,7 +39,9 @@ test('normalizeConfig validates required shapes and applies defaults', () => {
   assert.equal(cfg.adapter.type, 'dsh');
   assert.equal(cfg.adapter.profile, 'headless');
   assert.throws(() => normalizeConfig({ tasks: [], variants: [{ id: 'x' }, { id: 'y' }] }), /tasks is empty/);
-  assert.throws(() => normalizeConfig({ tasks: [{ id: 'a', prompt: 'p', fixture: 'f' }], variants: [{ id: 'x' }, { id: 'y' }, { id: 'z' }] }), /exactly 2/);
+  assert.throws(() => normalizeConfig({ tasks: [{ id: 'a', prompt: 'p', fixture: 'f' }], variants: [{ id: 'x' }] }), /at least 2/);
+  const three = normalizeConfig({ tasks: [{ id: 'a', prompt: 'p', fixture: 'f' }], variants: [{ id: 'x' }, { id: 'y' }, { id: 'z' }] });
+  assert.deepEqual(three.variants.map((v) => v.id), ['x', 'y', 'z']);
   assert.throws(() => normalizeConfig({ tasks: [{ id: 'a', prompt: 'p', fixture: 'f' }], variants: [{ id: 'x' }, { id: 'x' }] }), /distinct/);
   assert.throws(() => normalizeConfig({ tasks: [{ id: 'a', fixture: 'f' }], variants: [{ id: 'x' }, { id: 'y' }] }), /id, prompt, fixture/);
 });

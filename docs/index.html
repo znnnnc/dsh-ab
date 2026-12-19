@@ -58,6 +58,7 @@ footer{padding:28px 0 48px;border-top:1px solid #21262d;color:#8b949e;font-size:
     <a class="btn primary" href="https://github.com/znnnnc/dsh-ab">GitHub 仓库</a>
     <a class="btn" href="demo/report.html">看真实对比卡 →</a>
     <a class="btn" href="https://www.npmjs.com/package/dsh-ab">npm</a>
+    <a class="btn" href="#en">English ↓</a>
   </div>
 </header>
 
@@ -82,15 +83,18 @@ footer{padding:28px 0 48px;border-top:1px solid #21262d;color:#8b949e;font-size:
 
 <section>
   <h2>30 秒跑起来</h2>
-  <pre><code>npx dsh-ab init my-ab              # 生成示例 ab.yaml 和 2 个小任务
+  <pre><code>npx dsh-ab init my-ab              # 生成示例 ab.yaml 和 2 个小任务（零成本 command 模板）
 npx dsh-ab validate my-ab/ab.yaml  # 校验配置，不调用模型
-npx dsh-ab run my-ab/ab.yaml       # 跑 A/B：真实调用模型，输出终端对比表 + ab-report.html
+npx dsh-ab run my-ab/ab.yaml       # 直接跑通零成本示例：输出终端对比表 + ab-report.html
+npx dsh-ab doctor my-ab/ab.yaml    # 检查本机 Node 与可用的 Agent CLI，不调用模型
 
+# 换成真实模型：把 ab.yaml 里的 adapter.type 改成 dsh / codex / claude / cursor
 # 内置 6 个任务包，一键生成自己的 A/B 工程：
 npx dsh-ab packs                                   # 查看全部任务包
 npx dsh-ab init --pack code-review my-review-ab    # 按审查 Skill 审代码
 </code></pre>
-  <p class="muted">需要 Node.js ≥ 22。零第三方依赖，没有 npm install 步骤，也没有数据上传。默认示例会真实调用模型（保持 <code>trials: 1</code> 先控制花费）；不想调模型，克隆仓库后跑 <code>node src/cli.js run examples/command-demo/ab.yaml</code>，零成本看一张完整对比卡。</p>
+  <p class="muted">需要 Node.js ≥ 22。零第三方依赖，没有 npm install 步骤，也没有数据上传。<code>init</code> 默认生成零成本 <code>command</code> 模板：直接 <code>run</code> 不调用任何模型即可看到完整对比卡；要真实调用 Agent，把 <code>adapter.type</code> 改成 <code>dsh</code> / <code>codex</code> / <code>claude</code> / <code>cursor</code> 并保持 <code>trials: 1</code> 先控制花费，用 <code>dsh-ab doctor</code> 确认 CLI 可用。</p>
+  <p class="muted">0.4 起支持 2 个及以上 variant（baseline + 多个 challenger）：报告自动扩展列数，并显示每个 variant 的 adapter 与 model；结论取「相对 baseline 提升最多的 challenger」，同样适用于混合平台对比。</p>
 </section>
 
 <section>
@@ -111,7 +115,7 @@ npx dsh-ab init --pack code-review my-review-ab    # 按审查 Skill 审代码
       <ul>
         <li>不是聊天机器人，也不是模型排行榜；</li>
         <li>只适合能自动判对错的题（写函数、修 bug、按规则审代码）；写文章这类仍要人看；</li>
-        <li>只比较两个方案（baseline / candidate）；</li>
+        <li>结论始终是「最佳 challenger vs baseline」；≥3 套配置时不做两两显著性检验；</li>
         <li><code>trials=1</code> 时一道题就可能翻转结论，报告里会明确提示样本不足；</li>
         <li>隐藏测试只是「跑的时候看不到」，不是安全边界。</li>
       </ul>
@@ -127,6 +131,17 @@ npx dsh-ab init --pack code-review my-review-ab    # 按审查 Skill 审代码
     <li><strong>透明</strong>：每个数字都能在终端复现，HTML 报告单文件、无脚本、无外链；</li>
     <li><strong>轻</strong>：一个 CLI，无后端、无账号、无数据库。</li>
   </ul>
+</section>
+
+<section id="en" lang="en">
+  <h2>English in 30 seconds</h2>
+  <p><strong>Did your change to an agent's Skill / prompt / config actually make it better?</strong> <code>dsh-ab</code> runs the same tasks under a baseline and one or more challengers, scores them with deterministic checks, and prints a pass-rate / cost comparison card — a terminal table, a single-file HTML card and a Markdown table for PR comments. Zero third-party dependencies, no LLM-as-a-judge, nothing uploaded, Node.js ≥ 22.</p>
+  <pre><code>npx dsh-ab init my-ab              # zero-cost command template (two small tasks)
+npx dsh-ab validate my-ab/ab.yaml  # validate the config; no model calls
+npx dsh-ab run my-ab/ab.yaml       # runs right away: 0/2 vs 2/2, terminal table + ab-report.html
+npx dsh-ab doctor my-ab/ab.yaml    # check Node ≥ 22 and dsh / codex / claude / cursor-agent on PATH
+npx dsh-ab packs                   # list the six built-in task packs</code></pre>
+  <p class="muted">To call real agents, change <code>adapter.type</code> to <code>dsh</code> / <code>codex</code> / <code>claude</code> / <code>cursor</code> (or set <code>platform</code> per variant) and keep <code>trials: 1</code> at first. Since 0.4, 2 or more variants are supported: every report expands to one column per variant and shows each variant's adapter and model; the verdict is the best challenger vs the baseline. Full details: <a href="https://github.com/znnnnc/dsh-ab/blob/main/README.en.md">README.en.md</a>.</p>
 </section>
 
 <footer>

@@ -8,14 +8,18 @@ export function normalizeConfig(config) {
   const tasks = Array.isArray(config.tasks) ? config.tasks : [];
   const variants = Array.isArray(config.variants) ? config.variants : [];
   if (!tasks.length) throw new Error('config.tasks is empty');
-  if (variants.length !== 2) throw new Error('config.variants must have exactly 2 entries: baseline, candidate');
+  if (variants.length < 2) throw new Error('config.variants needs at least 2 entries: [baseline, candidate, ...optional extra variants]');
   for (const t of tasks) {
     if (!t || !t.id || !t.fixture) throw new Error('each task needs id, prompt, fixture');
     taskTurns(t);
     resolvePostRunFiles(t, path.resolve('.'));
   }
   for (const v of variants) if (!v || !v.id) throw new Error('each variant needs an id');
-  if (variants[0].id === variants[1].id) throw new Error('variants need distinct ids');
+  const seenIds = new Set();
+  for (const v of variants) {
+    if (seenIds.has(v.id)) throw new Error('variants need distinct ids');
+    seenIds.add(v.id);
+  }
   const PLATFORMS = ['dsh', 'codex', 'claude', 'cursor', 'command'];
   const withPlatform = variants.filter((v) => v.platform);
   if (withPlatform.length && withPlatform.length !== variants.length) {
@@ -35,6 +39,18 @@ export function normalizeConfig(config) {
     timeoutMs: Number(config.timeoutMs) || 180000,
     pricing: config.pricing && typeof config.pricing === 'object' ? config.pricing : null,
   };
+}
+
+// Per-variant display metadata for reports: which adapter / model produced each column.
+export function variantMeta(cfg) {
+  const adapter = (cfg && cfg.adapter) || {};
+  const out = {};
+  for (const v of (cfg && cfg.variants) || []) {
+    const adapterName = v.platform || adapter.type || 'dsh';
+    const model = v.model || adapter.model || adapter.modelName || null;
+    out[v.id] = { adapter: adapterName, model: model ? String(model) : null };
+  }
+  return out;
 }
 
 // A task runs either one prompt or a multi-turn conversation. `conversation`
