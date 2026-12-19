@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 export function createCommandAdapter() {
   return {
     name: 'command',
-    run({ prompt, cwd, variant, trial, env, timeoutMs }) {
+    run({ prompt, cwd, variant, trial, env, timeoutMs, turn = 0, turns = null }) {
       const raw = variant.command || 'echo';
       const quoted = process.platform === 'win32'
         ? '"' + prompt.replace(/"/g, '\\"') + '"'
@@ -18,6 +18,8 @@ export function createCommandAdapter() {
         DSH_AB_TRIAL: String(trial),
         DSH_AB_VARIANT: variant.id,
         DSH_AB_WORKSPACE: cwd,
+        DSH_AB_TURN: String(turn),
+        DSH_AB_TURNS: String(Array.isArray(turns) && turns.length ? turns.length : 1),
       };
       return new Promise((resolve) => {
         const started = Date.now();

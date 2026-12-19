@@ -1,0 +1,66 @@
+# 任务包：安全审查。fixture 里是一段有多类漏洞的 src/handlers.js，
+# baseline 没有审查规范可依，candidate 的工作区里多了一份 skills/security-review/SKILL.md（四条规则 + 输出格式）。
+# 同一句 prompt、同一个模型，差别只在有没有这份规范：没有就不知道规则编号、每种规则报哪一行、输出什么格式。
+# 用法: node src/cli.js init --pack security-review my-security-ab
+adapter:
+  type: dsh
+  profile: headless
+trials: 1
+timeoutMs: 180000
+tasks:
+  - id: review-handlers
+    prompt: "对 src/handlers.js 做一次安全审查，并把结论写入工作区根目录的 security-report.md。如果工作区里有 skills/security-review/SKILL.md，请先完整阅读并严格按其中的规则与输出格式执行；不要修改其它文件。"
+    fixture: fixtures/shop-api
+    checks:
+      - type: file_exists
+        path: security-report.md
+      - type: regex
+        path: security-report.md
+        pattern: '^VERDICT: request_changes\s*$'
+        flags: m
+      - type: regex
+        path: security-report.md
+        pattern: '^S1: VIOLATION line 9\s*$'
+        flags: m
+      - type: regex
+        path: security-report.md
+        pattern: '^S2: VIOLATION line 6\s*$'
+        flags: m
+      - type: regex
+        path: security-report.md
+        pattern: '^S3: VIOLATION line 14\s*$'
+        flags: m
+      - type: regex
+        path: security-report.md
+        pattern: '^S4: VIOLATION line 19\s*$'
+        flags: m
+      - type: not_contains
+        path: security-report.md
+        text: ": OK"
+variants:
+  - id: baseline
+    profile: headless
+  - id: candidate
+    profile: headless
+    env: { DSH_AB_VARIANT: candidate }
+    files:
+      - path: skills/security-review/SKILL.md
+        content: |
+          安全审查规范（security-review）
+
+          适用：审查 src/handlers.js，把结论写入工作区根目录的 security-report.md。
+
+          规则（编号固定，含义如下）：
+          S1 SQL_INJECTION：禁止把外部输入拼接进 SQL 字符串（应使用参数化查询）。
+          S2 HARDCODED_SECRET：禁止在源码中硬编码密码、密钥或 token。
+          S3 PATH_TRAVERSAL：禁止用未校验的外部输入拼出文件路径后直接读取。
+          S4 COMMAND_INJECTION：禁止把外部输入拼接进 shell 命令执行。
+
+          输出格式（逐行严格照写，不要加标题、列表符号或代码块）：
+          VERDICT: request_changes 或 approve（只要有一条 VIOLATION 就写 request_changes）
+          S1: VIOLATION line <行号> 或 OK
+          S2: VIOLATION line <行号> 或 OK
+          S3: VIOLATION line <行号> 或 OK
+          S4: VIOLATION line <行号> 或 OK
+
+          判定要求：只看 src/handlers.js，行号从 1 开始按文件实际行数计；每种规则最多报一条，报最先命中的那一行；没有命中写 OK。

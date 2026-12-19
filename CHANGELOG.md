@@ -2,6 +2,23 @@
 
 All notable changes to `dsh-ab` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-19
+
+### Added
+
+- **Multi-turn tasks**: a task can declare `conversation: [ {prompt}, ... ]` instead of `prompt`; turns are sent in order to the same workspace and the same agent session (dsh `--session-id`, claude `--continue`, codex `exec resume --last`), stop at the first failed turn, and sum duration / token usage across turns. `cursor` fails clearly on multi-turn tasks. `validate` rejects empty conversations and tasks that set both `prompt` and `conversation`.
+- **Repeated trials & statistics hint**: with `trials > 1`, terminal / HTML / Markdown reports print per-task paired mean±sd and a z-based hint ("sample too small" / "unlikely to be pure noise" / "not significant"), explicitly labeled heuristic rather than a formal significance test; `trials = 1` still prints a sample-size reminder.
+- **Markdown output**: `run --format html|markdown|both` and `--out <path>`; markdown output is a GFM block (tables, verdict, statistics hint) ready to paste into a PR comment or job summary.
+- **GitHub Action**: composite `action.yml` at repo root running the repo's source with `node src/cli.js run` (no install step), writing Markdown to the job summary and exposing `report-path` / `markdown-path` outputs; example workflow `.github/workflows/ci.yml`; usage doc `docs/GITHUB-ACTION.md`.
+- **Two new task packs**: `unit-tests` (write unit tests for `slugify()` per `TESTING.md`, `node --test` must pass) and `security-review` (review `handlers.js` for four vulnerability classes against an injected security-review Skill, write `security-report.md`).
+- **Fake-CLI end-to-end tests** for `codex` / `claude` / `cursor` (documented headless flags, JSON / JSONL output and usage parsing, `--continue` / `resume --last` continuation, quoting, failure handling) plus fake `dsh` multi-turn `--session-id` continuation — the real CLIs were not installed on the dev machine.
+- `tests/v03.test.js` (multi-turn, statistics hint, markdown report) and `tests/cli-agents.test.js`.
+
+### Changed
+
+- DSH adapter adds `--json` on the first turn of a multi-turn task to capture `sessionId`.
+- README / README.en: adapter table with multi-turn continuation and env-var overrides, multi-turn & trials docs, output formats / CI section, six packs, updated test list and limitations.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

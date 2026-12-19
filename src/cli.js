@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseYaml } from './yaml.js';
-import { runAb, normalizeConfig, resolvePostRunFiles } from './runner.js';
+import { runAb, normalizeConfig, resolvePostRunFiles, taskTurns } from './runner.js';
 import { createAdapter } from './adapters/index.js';
 import { summarize, compare } from './compare.js';
-import { formatText, renderHtml } from './report.js';
+import { formatText, renderHtml, renderMarkdown } from './report.js';
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -19,8 +19,9 @@ const HELP = `dsh-ab — 给 agent 的 Skill / 预设 / 配置 / 模型做 A/B �
   dsh-ab init --pack <name> [dir]
                                 生成指定任务包（ab.yaml + fixtures + solution）
   dsh-ab packs                  列出内置任务包
-  dsh-ab run [ab.yaml] [--out report.html]
-                                运行 A/B，打印终端表并写出单文件 HTML 对比卡
+  dsh-ab run [ab.yaml] [--out report.html] [--format html|markdown|both]
+                                运行 A/B，打印终端表并写出对比卡（默认单文件 HTML；
+                                markdown 是可直接贴进 PR 评论 / CI summary 的表格）
   dsh-ab validate [ab.yaml]     只解析并校验配置，不调用模型
   dsh-ab help
 
@@ -117,13 +118,16 @@ function cmdValidate(configPath) {
     const count = Array.isArray(t.checks) ? t.checks.length : 0;
     const post = resolvePostRunFiles(t, dir);
     const postNote = post.length ? `, postRunFiles=${post.length}` : '';
-    console.log(`task ${t.id}: fixture=${t.fixture}, checks=${count}${postNote}`);
+    const turns = taskTurns(t);
+    const turnNote = turns.length > 1 ? `, turns=${turns.length}` : '';
+    console.log(`task ${t.id}: fixture=${t.fixture}, checks=${count}${turnNote}${postNote}`);
     if (!count) console.log('  warning: 该 task 没有 checks，将永远判定为不通过');
   }
   console.log(`将启动 ${cfg.tasks.length} task × ${cfg.variants.length} variant × ${cfg.trials} trial = ${cfg.tasks.length * cfg.variants.length * cfg.trials} 次 agent 调用`);
 }
 
-async function cmdRun(configPath, outPath) {
+async function cmdRun(configPath, outPath, format = 'html') {
+  if (!['html', 'markdown', 'both'].includes(format)) fail(`--format 只能是 html、markdown 或 both（收到: ${format}）`);
   const { abs, dir, config } = loadConfig(configPath);
   let cfg;
   try { cfg = normalizeConfig(config); } catch (e) { fail('配置有误: ' + e.message); }
@@ -157,9 +161,12 @@ async function cmdRun(configPath, outPath) {
   const meta = { generatedAt: new Date().toISOString(), currency: cfg.pricing && cfg.pricing.currency ? String(cfg.pricing.currency) : '' };
   console.log(formatText(cmp, meta));
   const html = renderHtml(cmp, meta);
-  const reportPath = path.resolve(outPath || path.join(dir, 'ab-report.html'));
-  fs.writeFileSync(reportPath, html, 'utf8');
-  console.log(`report: ${reportPath}`);
+  const md = renderMarkdown(cmp, meta);
+  const baseOut = outPath ? path.resolve(outPath) : null;
+  const htmlOut = baseOut && format !== 'markdown' ? baseOut : baseOut ? null : path.join(dir, 'ab-report.html');
+  const mdOut = format === 'html' ? null : baseOut && format === 'markdown' ? baseOut : baseOut && format === 'both' ? baseOut.replace(/\.html?$/i, '') + '.md' : path.join(dir, 'ab-report.md');
+  if (htmlOut && format !== 'markdown') { fs.mkdirSync(path.dirname(htmlOut), { recursive: true }); fs.writeFileSync(htmlOut, html, 'utf8'); console.log(`report: ${htmlOut}`); }
+  if (mdOut) { fs.mkdirSync(path.dirname(mdOut), { recursive: true }); fs.writeFileSync(mdOut, md, 'utf8'); console.log(`markdown: ${mdOut}`); }
 }
 
 const args = process.argv.slice(2);
@@ -181,12 +188,15 @@ if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
   cmdValidate(args[1]);
 } else if (cmd === 'run') {
   let out;
+  let format;
   const rest = [];
   for (let k = 1; k < args.length; k++) {
     if (args[k] === '--out') { out = args[++k]; continue; }
+    if (args[k] === '--format') { format = args[++k]; continue; }
+    if (args[k].startsWith('--format=')) { format = args[k].slice('--format='.length); continue; }
     rest.push(args[k]);
   }
-  await cmdRun(rest[0], out);
+  await cmdRun(rest[0], out, format || 'html');
 } else {
   console.error(`未知命令: ${cmd}\n`);
   console.log(HELP);

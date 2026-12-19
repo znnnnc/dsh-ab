@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/packs.test.js tests/usage.test.js
+      - name: Validate every config in the repository
+        run: |
+          set -euo pipefail
+          for f in template/ab.yaml packs/*/ab.yaml examples/*/ab.yaml; do
+            echo "== $f"
+            node src/cli.js validate "$f"
+          done
+      - name: Zero-API demo (command adapter, Markdown + HTML card)
+        run: node src/cli.js run examples/command-demo/ab.yaml --format both --out demo-report.html
+      - name: Upload demo report
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-report
+          path: |
+            demo-report.html
+            demo-report.md

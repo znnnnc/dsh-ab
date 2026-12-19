@@ -1,4 +1,7 @@
 node_modules/
 dist/
 ab-report.html
+ab-report.md
+demo-report.html
+demo-report.md
 *.log

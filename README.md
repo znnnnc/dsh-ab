@@ -4,7 +4,15 @@
 
 **改了 Agent 的 Skill / 预设 / 配置，到底变好了没有？跑一遍 A/B，看一张卡。**
 
-`dsh-ab` 是一个本地 CLI：同一组任务，在两套配置（baseline / candidate）下各跑一遍，用确定性检查判通过率，输出终端对比表 + 单文件 HTML 对比卡。零第三方依赖，不用 LLM 当裁判，不上传数据。
+`dsh-ab` 是一个本地 CLI：同一组任务，在两套配置（baseline / candidate）下各跑一遍，用确定性检查判通过率，输出终端对比表 + 单文件 HTML 对比卡 + 可直接贴进 PR 的 Markdown 表格。支持 DSH、Codex、Claude Code、Cursor 与任意命令行 Agent；零第三方依赖，不用 LLM 当裁判，不上传数据。
+
+## 一分钟看懂
+
+你给 AI 编程助手加了一条 Skill 或改了一段提示词，它到底变聪明了没有？凭感觉聊两句不算数。`dsh-ab` 帮你做一次对比实验：准备一道能自动判对错的小考题（比如写一个处理 CSV 的函数），让 AI 分别在「原来的配置」和「改后的配置」下各做一遍，自动跑测试改卷，再算耗时、token 和花费，最后给你一张对比卡和一句结论：改后更好 / 原来更好 / 打平。
+
+一次真实结果：同一道 CSVParser 题，只给一句模糊要求时 12 个用例错 1 个（0/1 通过）；多给一份写清边界规则的说明（相当于一条 Skill）后全对（1/1 通过）。
+
+它不是什么：不是聊天机器人，也不是模型排行榜；只适合能自动判对错的题（写函数、修 bug、按规则审代码），写文章这类仍需人看。
 
 ## 它解决什么
 
@@ -57,7 +65,7 @@ node src/cli.js run my-ab/ab.yaml
 
 ```yaml
 adapter:
-  type: dsh          # dsh | command
+  type: dsh          # dsh | codex | claude | cursor | command
   profile: headless
 trials: 1
 timeoutMs: 180000
@@ -126,24 +134,77 @@ tasks:
 
 `adapter.type` 可选 `dsh`（默认）、`codex`、`claude`、`cursor`、`command`。前三个是内置的 CLI Agent 适配器，默认调用各工具的非交互模式：
 
-| type | 默认命令（argv） | 模型参数 | 命令覆盖环境变量 |
-|---|---|---|---|
-| `codex` | `codex exec --full-auto --skip-git-repo-check --json "<prompt>"` | `-m <model>` | `DSH_AB_CODEX_CMD` |
-| `claude` | `claude -p "<prompt>" --permission-mode acceptEdits --output-format json` | `--model <model>` | `DSH_AB_CLAUDE_CMD` |
-| `cursor` | `cursor-agent -p "<prompt>" --force --output-format json` | `--model <model>` | `DSH_AB_CURSOR_CMD` |
+| type | 默认命令（argv） | 模型参数 | 多轮续聊 | 命令覆盖环境变量 |
+|---|---|---|---|---|
+| `codex` | `codex exec --full-auto --skip-git-repo-check --json "<prompt>"` | `-m <model>` | 第 2 轮起 `codex exec resume --last --full-auto --skip-git-repo-check --json [-m <model>] "<prompt>"` | `DSH_AB_CODEX_CMD` |
+| `claude` | `claude -p "<prompt>" --permission-mode acceptEdits --output-format json` | `--model <model>` | 第 2 轮起追加 `--continue`，复用同一工作区里的上一个会话 | `DSH_AB_CLAUDE_CMD` |
+| `cursor` | `cursor-agent -p "<prompt>" --force --output-format json` | `--model <model>` | 不支持（多轮任务会直接报错，不会悄悄开新会话） | `DSH_AB_CURSOR_CMD` |
 
 - prompt 始终是单个 argv 元素，不经过 shell 拼接（POSIX 直接 spawn；Windows 下经 `cmd` 并逐个加引号）。
-- 每个 variant 可单独覆盖：`model`（或顶层 `adapter.model`）→ 自动追加对应模型参数；`command`（可执行文件路径）；`args`（完整替换默认参数数组，支持 `{prompt}`、`{cwd}`、`{model}` 占位符，不含 `{prompt}` 时 prompt 追加在末尾）。
+- 每个 variant 可单独覆盖：`model`（或顶层 `adapter.model`）→ 自动追加对应模型参数；`command`（可执行文件路径）；`args`（完整替换默认参数数组，支持 `{prompt}`、`{cwd}`、`{model}` 占位符，不含 `{prompt}` 时 prompt 追加在末尾）。自定义 `args` 同样参与多轮续聊：`claude` 追加 `--continue`，`codex` 在 `exec` 后插入 `resume --last`。
 - 工具不在 PATH、或想换成自己的封装脚本时，用上表的环境变量或 `command` 指定绝对路径。
 - `--full-auto` / `acceptEdits` / `--force` 让 Agent 在**临时工作区副本**里无需交互即可改文件；这些副本每次运行后即删除。
-- 这三个 adapter 的命令与参数按各 CLI 的公开文档编写，**尚未在装有对应 CLI 的机器上实跑**（本仓库开发环境没有它们）；参数有出入时用 `args` 覆盖即可，不需要改代码。
+- **输出解析**：`codex` 读 JSONL 事件（`item.completed` 的 `agent_message` 文本 + `turn.completed.usage`，`turn.failed` 视为失败事件）；`claude` 读整段 JSON（`result` / `is_error` + `usage`）；`cursor` 读整段 JSON（`result` + `usage.inputTokens/outputTokens`，兼容 `input_tokens/output_tokens`）。无论输出能否解析，**是否通过只由 checks 决定**；进程非零退出或 `is_error: true` / `turn.failed` 会记录退出码并把 stderr/错误信息带进报告。
+- **验证方式**：本仓库的开发机没有安装这三个 CLI，所以适配器的参数拼装、续聊、引号/特殊字符转义、JSON 输出与 usage 解析、失败判定，全部由 `tests/fake-cli/agent.js`（按各 CLI 公开文档格式输出/报错的假 CLI）在 `tests/cli-agents.test.js` 里端到端验证，共 8 个用例。**尚未在真实 codex / claude / cursor-agent 上实跑**；若你的 CLI 版本参数有出入，用 `args` 覆盖即可，不需要改代码。
 
 - `type: dsh`（默认）：对每个 variant 启动 `dsh --profile <profile> "<prompt>"`。profile 优先级：`variant.profile` → 顶层 `adapter.profile` → `headless`。
   - 找不到 `dsh` 命令时，可用环境变量 `DSH_NODE_EXECUTABLE` + `DSH_INSTALL_DIR` 指定「用该 node 运行 `<DSH_INSTALL_DIR>/lib/bin.js`」；或用 `DSH_AB_DSH_CMD` 直接指定可执行文件路径。
   - token 先从 headless 输出（stdout/stderr）解析 `usage`，解析不到时回退到 DSH 会话日志（见下文「token 与成本」）。
-- `type: command`：平台无关的逃生口。每个 variant 给一条 `command`，作为 shell 命令在临时工作区里执行；prompt 以 `DSH_AB_PROMPT` 环境变量传入（也会替换命令里的 `{prompt}` 占位符），另有 `DSH_AB_TRIAL`、`DSH_AB_VARIANT`、`DSH_AB_WORKSPACE`。任何能改文件的 CLI Agent 都可以这样接进来（退出码非 0 不直接判失败，最终以检查结果为准）。
+- `type: command`：平台无关的逃生口。每个 variant 给一条 `command`，作为 shell 命令在临时工作区里执行；prompt 以 `DSH_AB_PROMPT` 环境变量传入（也会替换命令里的 `{prompt}` 占位符），另有 `DSH_AB_TRIAL`、`DSH_AB_VARIANT`、`DSH_AB_WORKSPACE`、`DSH_AB_TURN`（当前轮次，从 0 开始）、`DSH_AB_TURNS`（总轮数）。任何能改文件的 CLI Agent 都可以这样接进来（退出码非 0 不直接判失败，最终以检查结果为准）。
 
 核心层（YAML 解析、任务/检查、评分与对比、报告）与平台无关，DSH 只是默认 adapter。
+
+### 多轮对话（conversation）
+
+有些能力只有在多轮里才看得出来：先给需求、再补充约束、再让它修。task 上不写 `prompt`，改写成 `conversation`，每一轮依次发给**同一个工作区、同一个会话**，任何一轮非零退出就停下：
+
+```yaml
+tasks:
+  - id: notes-iterate
+    conversation:
+      - prompt: "读 notes.txt，把里面的 TODO 全部改成 DONE，结果写回 notes.txt。"
+      - prompt: "再把每一行前面加上 [v2] 标记，不要动其他内容。"
+      - prompt: "检查一下格式，把空行去掉。"
+    fixture: fixtures/notes
+    checks:
+      - type: contains
+        path: notes.txt
+        text: "[v2] DONE"
+```
+
+- 每一项可以是字符串，或 `{ prompt: "..." }`；列表不能为空，每项 prompt 不能为空（`validate` 阶段就会报错）。
+- 同一个 task 里 `prompt` 和 `conversation` 不能同时写。
+- 各 adapter 的会话保持方式：`dsh` 首轮加 `--json` 并从输出里取 `sessionId`，后续轮传 `--session-id <id>`；`claude` 后续轮追加 `--continue`；`codex` 后续轮改为 `exec resume --last`；`cursor` 明确报错 `cursor adapter does not support multi-turn conversations`。
+- 第 2 轮起 `dsh` 如果拿不到上一轮的 session id，会返回明确错误，不会悄悄新开会话。
+- token 用量按轮累加；耗时是所有轮之和；报告里的 `turns` 是实际发出的轮数。
+- 每一轮只把该轮自己的 prompt 作为输入发送；上下文由 Agent 的会话本身维持，所以任务设计上可以像真实对话一样逐步追加要求。
+
+### 重复试验与统计提示（trials）
+
+`trials` 表示每个 task、每一边重复跑几次（默认 1）。`trials > 1` 时，报告除通过率外还会给出一段**统计提示**（终端、HTML、Markdown 里都有）：
+
+```
+> 统计提示：trials=3，逐题差值均值 = 0.67，标准差 = 0.58，z = 2.00 → 差异较可能不是偶然（|z| ≥ 1.96 的启发式，不等同于严格显著性检验）
+```
+
+- 计算：每题先算 candidate − baseline 的通过率差（取值 −1..1），再对题求均值 `meanDelta`、样本标准差 `sd`、`z = meanDelta / (sd / √题数)`。
+- 判定阈值是启发式的：`trials < 2` 或题目数 < 2 时提示「样本不足」；`|z| ≥ 1.96` 提示「差异较可能不是偶然」；否则提示「差异不显著，结论可能来自偶然」。
+- 不替代正式统计检验：题数很少时 z 很不稳定，只是提醒你别把 1 次结果当结论。想让结论更稳，至少 `trials: 3` + 2–3 道题。
+- `trials = 1` 时仍会打印一行提醒：样本不足，无法判断差异是否稳定。
+
+## 输出格式与 CI
+
+`run` 支持 `--format html | markdown | both` 和 `--out <path>`：
+
+```bash
+node src/cli.js run ab.yaml                              # 默认：ab-report.html（+ 终端表）
+node src/cli.js run ab.yaml --format markdown --out ab-report.md
+node src/cli.js run ab.yaml --format both --out reports/ab.html   # 写 ab.html + ab.md
+```
+
+`markdown` 输出是一段可直接贴进 PR 评论 / Job Summary 的 GFM 表格（标题、variant 表、task 表、结论、统计提示），表格单元格里的 `|` 和换行会转义。
+
+**GitHub Action**：仓库根目录提供了 composite action（`action.yml`），直接运行仓库源码 `node src/cli.js run`，不需要 `npm install`，可把对比卡写进 Job Summary 并输出报告路径。用法、输入输出、PR 评论示例见 [`docs/GITHUB-ACTION.md`](docs/GITHUB-ACTION.md)；`.github/workflows/ci.yml` 是一个可参考的示例（`node --test` + 全配置 `validate` + 零 API 的 command demo 并上传报告）。
 
 ## 示例：比两个模型
 
@@ -171,7 +232,7 @@ variants:
     model: claude-opus-4-1
 ```
 
-`baseline` 跑 `claude -p "<prompt>" --permission-mode acceptEdits --output-format json --model claude-sonnet-4-5`，`candidate` 只把 `--model` 换成另一个；任务、检查、报告全部共用。报告的通过率差、耗时、token 就是「同一个任务下两个模型谁更稳、更贵」的答案。`trials: 3` 表示每个任务每边跑 3 次，减少偶然性（仍然不做显著性检验）。
+`baseline` 跑 `claude -p "<prompt>" --permission-mode acceptEdits --output-format json --model claude-sonnet-4-5`，`candidate` 只把 `--model` 换成另一个；任务、检查、报告全部共用。报告的通过率差、耗时、token 就是「同一个任务下两个模型谁更稳、更贵」的答案。`trials: 3` 表示每个任务每边跑 3 次，减少偶然性，报告会附带 mean±sd 与 z 值的统计提示（启发式，见上文「重复试验与统计提示」）。
 
 ## 示例：跨平台比
 
@@ -204,7 +265,7 @@ variants:
 
 ## 内置任务包（packs/）
 
-不用自己从零写任务：四个开箱即用的任务包，各含 `ab.yaml` 模板、fixture 和参考解 `solution/`。
+不用自己从零写任务：六个开箱即用的任务包，各含 `ab.yaml` 模板、fixture 和参考解 `solution/`。
 
 | 包 | 场景 | 检查 |
 |---|---|---|
@@ -212,6 +273,8 @@ variants:
 | `json-extract` | 从中文订单文本抽字段成 JSON（中文、数值类型、条目计数） | `file_exists` + 7 个 `json_field` |
 | `skill-fix` | 把没写完的 `SKILL.md` 补全成可用 Skill | frontmatter、三个必需小节、编号步骤、无 TODO |
 | `code-review` | 按团队审查 Skill 逐条审查 `pricing.js` 输出 `review.md`；规范只注入 candidate | `file_exists` + 7 个 `regex` + `not_contains` |
+| `unit-tests` | 按 `TESTING.md` 规范给 `slugify()` 写单元测试并跑通 `node --test` | `file_exists` + `contains`×3 + `regex`×2 + `not_contains` + `exit_code` |
+| `security-review` | 按安全审查 Skill 审查含四类漏洞的 `handlers.js` 输出 `security-report.md`；规范只注入 candidate | `file_exists` + 6 个 `regex` + `not_contains` |
 
 ```bash
 node src/cli.js packs                          # 列出内置任务包
@@ -278,27 +341,29 @@ t1                   0/1          1/1          improved
 t2                   1/1          1/1          same
 
 RESULT: candidate wins (+50 pts)
+统计提示：trials=1（每道题仅跑 1 次） → 样本不足，无法判断差异是否稳定；建议 trials ≥ 3 且多道题。
 ```
 
-同时写出 `ab-report.html`：一张深色对比卡，包含两套配置的通过率、通过率变化（pts）、逐任务结果表、平均耗时与 token 对比、结论。所有动态文本都做 HTML 转义，不加载任何外部资源。
+同时写出 `ab-report.html`：一张深色对比卡，包含两套配置的通过率、通过率变化（pts）、逐任务结果表、平均耗时与 token 对比、结论与统计提示。所有动态文本都做 HTML 转义，不加载任何外部资源。`--format markdown` / `both` 还会写出 `ab-report.md`（GFM 表格，可直接贴 PR 评论）。
 
 ## 测试
 
 ```bash
 npm test
-# 等价于：
-node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/packs.test.js tests/usage.test.js
+# 等价于（10 个文件，44+ 个用例）：
+node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/packs.test.js tests/usage.test.js
 ```
 
-覆盖：YAML 子集解析、检查器与越界防护、聚合/对比结论、终端与 HTML 报告（含转义）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径、五个 adapter 的命令拼装、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
+覆盖：YAML 子集解析、检查器与越界防护、聚合/对比结论与统计提示（trials=1 样本不足、一致提升显著、混合不显著、z 边界）、终端/HTML/Markdown 报告（含转义）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径/**多轮 conversation**、五个 adapter 的命令拼装、**伪造 codex/claude/cursor CLI 的端到端验证**（参数、续聊、引号转义、JSON 输出与 usage 解析、失败判定）、**伪造 dsh 的多轮 `--session-id` 续聊**、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
 
 ## 已知局限
 
-- 这是 0.2 版：**只支持两个 variant**（baseline、candidate），不做显著性检验；小样本下通过率差 1 个任务就可能翻转结论。
+- 这是 0.3 版：**只支持两个 variant**（baseline、candidate）；`trials > 1` 的统计提示是启发式（逐题配对的 mean±sd 与 z 值），不是严格的显著性检验。
 - 检查项是确定性的，适合文件产出类任务；开放式问答质量仍需人工或 LLM 评审。
-- `dsh` adapter 目前只验证到「命令拼装正确」；真实 headless 运行取决于本机 `dsh` 安装、profile 与模型凭据是否就绪。
+- `codex` / `claude` / `cursor` 适配器**尚未在真实 CLI 上实跑**，只用按公开文档格式编写的假 CLI 做了端到端验证；你的 CLI 版本参数不同时用 `args` 覆盖即可。
+- 多轮会话：`cursor` 不支持；`dsh` 依赖首轮 `--json` 输出里的 `sessionId`，拿不到会明确报错；`claude --continue` / `codex exec resume --last` 依赖各 CLI 在自己的工作区里保存会话。
 - token 统计是尽力而为：解析不到就显示 `-`，不会因缺指标而失败；DSH 会话日志的字段名与会话目录布局可能随 DSH 版本变化，见「token 与成本」的局限说明。
-- 每次调用都是串行执行，任务多时会比较慢；没有并发控制与断点续跑。
+- 每次调用都是串行执行（多轮也是逐轮串行），任务多时会比较慢；没有并发控制与断点续跑。
 - 工作区副本由 fixture 整目录复制而来，fixture 里有大文件会拖慢启动。
 
 ## 许可证

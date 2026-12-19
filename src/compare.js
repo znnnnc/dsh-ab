@@ -56,6 +56,34 @@ export function summarize(results, config) {
   return out;
 }
 
+// Paired per-task statistics on the pass-rate difference. A heuristic, not a
+// formal test: the z value is only a sanity signal for "is this gap likely noise".
+export function computeStats(perTask) {
+  const n = perTask.length;
+  let trials = 0;
+  const deltas = perTask.map((t) => {
+    trials = Math.max(trials, t.baseline.total || 0, t.candidate.total || 0);
+    const br = t.baseline.total ? t.baseline.passed / t.baseline.total : 0;
+    const cr = t.candidate.total ? t.candidate.passed / t.candidate.total : 0;
+    return cr - br;
+  });
+  const mean = n ? deltas.reduce((a, b) => a + b, 0) / n : 0;
+  let sd = null;
+  let se = null;
+  let z = null;
+  if (n >= 2) {
+    sd = Math.sqrt(deltas.reduce((a, d) => a + (d - mean) ** 2, 0) / (n - 1));
+    se = sd / Math.sqrt(n);
+    if (sd === 0) z = mean === 0 ? 0 : (mean > 0 ? Infinity : -Infinity);
+    else z = mean / se;
+  }
+  let verdict;
+  if (trials < 2 || n < 2) verdict = 'insufficient';
+  else if (z !== null && Math.abs(z) >= 1.96) verdict = 'significant';
+  else verdict = 'not_significant';
+  return { trials, tasks: n, meanDelta: mean, sd, se, z, verdict };
+}
+
 export function compare(summaries) {
   const ids = Object.keys(summaries);
   if (ids.length !== 2) throw new Error('compare needs exactly two variants');
@@ -71,5 +99,5 @@ export function compare(summaries) {
   });
   const deltaPassRate = cand.passRate - base.passRate;
   const winner = deltaPassRate > 0 ? 'candidate' : deltaPassRate < 0 ? 'baseline' : 'tie';
-  return { baselineId, candidateId, baseline: base, candidate: cand, perTask, deltaPassRate, winner };
+  return { baselineId, candidateId, baseline: base, candidate: cand, perTask, deltaPassRate, winner, stats: computeStats(perTask) };
 }

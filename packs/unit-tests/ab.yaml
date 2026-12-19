@@ -1,0 +1,45 @@
+# 任务包：按规范写单元测试。fixture 里只有 src/slugify.js 和 TESTING.md（测试规范），
+# 任务是根据规范写出 test/slugify.test.js，并用 node --test 跑通。
+# 用法: node src/cli.js init --pack unit-tests my-tests-ab
+adapter:
+  type: dsh
+  profile: headless
+trials: 1
+timeoutMs: 180000
+tasks:
+  - id: write-slugify-tests
+    prompt: "为 src/slugify.js 导出的 slugify(text) 编写单元测试，写入 test/slugify.test.js。请先阅读 TESTING.md 并严格按其中的规范执行：只用 Node 内置测试运行器、至少 5 个用例、覆盖规范列出的全部行为、能通过 `node --test test/slugify.test.js`。只新增测试文件，不要修改 src/slugify.js。"
+    fixture: fixtures/slugify
+    checks:
+      - type: file_exists
+        path: test/slugify.test.js
+      - type: contains
+        path: test/slugify.test.js
+        text: "node:test"
+      - type: contains
+        path: test/slugify.test.js
+        text: "node:assert/strict"
+      - type: regex
+        path: test/slugify.test.js
+        pattern: 'assert\.strictEqual\('
+      - type: regex
+        path: test/slugify.test.js
+        pattern: 'test\(\s*[''"`]'
+      - type: not_contains
+        path: test/slugify.test.js
+        text: "TODO"
+      - type: exit_code
+        command: "node --test test/slugify.test.js"
+        equals: 0
+      - type: contains
+        path: src/slugify.js
+        text: "return String(text).trim().toLowerCase()"
+variants:
+  - id: baseline
+    profile: headless
+  - id: candidate
+    profile: headless
+    env: { DSH_AB_VARIANT: candidate }
+    files:
+      - path: .dsh-ab/variant.md
+        content: "candidate variant marker（把它换成你要测的 Skill / 提示词 / 模型配置）"

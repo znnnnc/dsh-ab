@@ -22,15 +22,38 @@ export const DEFAULT_ARGS = {
 
 const MODEL_FLAG = { codex: '-m', claude: '--model', cursor: '--model' };
 
-export function buildCliAgentInvocation(type, { prompt, cwd, variant = {}, cfg = {}, env = process.env }) {
+// Turn 2+ of a multi-turn conversation (task.conversation): the CLI is asked to
+// continue the session it started in the same working directory.
+const CONTINUATION = {
+  claude: (args) => (args.includes('--continue') || args.includes('--resume') ? args : [...args, '--continue']),
+  codex: (args) => {
+    if (args.includes('resume') || args.includes('--continue')) return args;
+    const i = args.indexOf('exec');
+    if (i < 0) return args;
+    return [...args.slice(0, i + 1), 'resume', '--last', ...args.slice(i + 1)];
+  },
+};
+
+export const MULTI_TURN_SUPPORTED = { codex: true, claude: true, cursor: false };
+
+export function buildCliAgentInvocation(type, { prompt, cwd, variant = {}, cfg = {}, env = process.env, turn = 0, turns = null }) {
   if (!CLI_AGENT_TYPES.includes(type)) throw new Error(`unknown cli agent type: ${type}`);
+  const multi = turns && turns.length > 1;
+  if (multi && !MULTI_TURN_SUPPORTED[type]) {
+    throw new Error(`${type} adapter does not support multi-turn conversations (task.conversation with more than one prompt); use the claude or codex adapter, or the command adapter with your own session logic`);
+  }
   const cmd = variant.command || cfg.command || env[ENV_CMD[type]] || DEFAULT_BIN[type];
-  const template = Array.isArray(variant.args) ? variant.args : Array.isArray(cfg.args) ? cfg.args : DEFAULT_ARGS[type];
+  let template = Array.isArray(variant.args) ? variant.args : Array.isArray(cfg.args) ? cfg.args : DEFAULT_ARGS[type];
+  if (turn > 0 && CONTINUATION[type]) template = CONTINUATION[type](template);
   const hasPrompt = template.some((a) => String(a).includes('{prompt}'));
   const args = template.map((a) => String(a).replaceAll('{prompt}', prompt).replaceAll('{cwd}', cwd).replaceAll('{model}', variant.model || cfg.model || ''));
   if (!hasPrompt) args.push(prompt);
   const model = variant.model || cfg.model;
-  if (model && !args.some((a) => a === '--model' || a === '-m')) args.push(MODEL_FLAG[type], String(model));
+  if (model && !args.some((a) => a === '--model' || a === '-m')) {
+    // codex's `exec resume` takes the prompt as its final positional argument, so flags go before it.
+    if (turn > 0 && type === 'codex' && args.length && args[args.length - 1] === prompt) args.splice(args.length - 1, 0, MODEL_FLAG[type], String(model));
+    else args.push(MODEL_FLAG[type], String(model));
+  }
   return { cmd, args };
 }
 
@@ -44,8 +67,8 @@ export function createCliAgentAdapter(type, cfg = {}) {
   if (!CLI_AGENT_TYPES.includes(type)) throw new Error(`unknown cli agent type: ${type}`);
   return {
     name: type,
-    run({ prompt, cwd, variant, trial, env, timeoutMs }) {
-      const { cmd, args } = buildCliAgentInvocation(type, { prompt, cwd, variant, cfg, env });
+    run({ prompt, cwd, variant, trial, env, timeoutMs, turn = 0, turns = null }) {
+      const { cmd, args } = buildCliAgentInvocation(type, { prompt, cwd, variant, cfg, env, turn, turns });
       const useShell = process.platform === 'win32';
       return new Promise((resolve) => {
         const started = Date.now();

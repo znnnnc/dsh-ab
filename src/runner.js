@@ -10,7 +10,8 @@ export function normalizeConfig(config) {
   if (!tasks.length) throw new Error('config.tasks is empty');
   if (variants.length !== 2) throw new Error('config.variants must have exactly 2 entries: baseline, candidate');
   for (const t of tasks) {
-    if (!t || !t.id || !t.prompt || !t.fixture) throw new Error('each task needs id, prompt, fixture');
+    if (!t || !t.id || !t.fixture) throw new Error('each task needs id, prompt, fixture');
+    taskTurns(t);
     resolvePostRunFiles(t, path.resolve('.'));
   }
   for (const v of variants) if (!v || !v.id) throw new Error('each variant needs an id');
@@ -34,6 +35,33 @@ export function normalizeConfig(config) {
     timeoutMs: Number(config.timeoutMs) || 180000,
     pricing: config.pricing && typeof config.pricing === 'object' ? config.pricing : null,
   };
+}
+
+// A task runs either one prompt or a multi-turn conversation. `conversation`
+// entries are strings or { prompt } objects; each becomes one turn in the same
+// workspace (and, where the adapter supports it, the same agent session).
+export function taskTurns(task) {
+  const label = `task ${task && task.id}`;
+  const conv = task ? task.conversation : undefined;
+  if (conv === undefined || conv === null) {
+    if (!task || !task.prompt) throw new Error('each task needs id, prompt, fixture');
+    return [String(task.prompt)];
+  }
+  if (!Array.isArray(conv) || !conv.length) throw new Error(`${label}: conversation must be a non-empty list of prompts`);
+  return conv.map((item, i) => {
+    const prompt = typeof item === 'string' ? item : item && typeof item.prompt === 'string' ? item.prompt : null;
+    if (!prompt || !prompt.trim()) throw new Error(`${label}: conversation[${i}] needs a non-empty prompt`);
+    return prompt;
+  });
+}
+
+function mergeTokens(acc, next) {
+  if (!next || typeof next !== 'object') return acc;
+  const out = acc || { input: 0, output: 0 };
+  for (const k of ['input', 'output', 'cacheHit', 'cacheMiss', 'total']) {
+    if (next[k] !== undefined) out[k] = (Number(out[k]) || 0) + (Number(next[k]) || 0);
+  }
+  return out;
 }
 
 function copyFixture(fixtureDir, dest) {
@@ -104,7 +132,18 @@ export async function runOne({ cfg, task, variant, trial, configDir, adapter }) 
         fs.writeFileSync(dest, f.content === undefined ? '' : String(f.content), 'utf8');
       }
       const env = { ...process.env, ...(variant.env || {}) };
-      run = await adapter.run({ prompt: task.prompt, taskId: task.id, cwd: tmp, variant, trial, env, timeoutMs: cfg.timeoutMs });
+      const turns = taskTurns(task);
+      run = { exitCode: 0, stdout: '', stderr: '', durationMs: 0, tokens: null, turns: turns.length };
+      for (let turn = 0; turn < turns.length; turn++) {
+        const r = await adapter.run({ prompt: turns[turn], turns, turn, taskId: task.id, cwd: tmp, variant, trial, env, timeoutMs: cfg.timeoutMs });
+        run.durationMs += r.durationMs || 0;
+        run.stdout += r.stdout || '';
+        run.stderr += r.stderr || '';
+        run.tokens = mergeTokens(run.tokens, r.tokens);
+        if (r.tokensSource && !run.tokensSource) run.tokensSource = r.tokensSource;
+        run.exitCode = r.exitCode === undefined ? null : r.exitCode;
+        if (run.exitCode !== 0) break;
+      }
     } catch (e) {
       run = { exitCode: null, stdout: '', stderr: String(e && e.message ? e.message : e), durationMs: 0, tokens: null };
     }
@@ -124,6 +163,7 @@ export async function runOne({ cfg, task, variant, trial, configDir, adapter }) 
       checks,
       exitCode: run.exitCode === undefined ? null : run.exitCode,
       durationMs: run.durationMs || 0,
+      turns: run.turns || 1,
       tokens: run.tokens || null,
       tokensSource: run.tokensSource || null,
       stdout: run.stdout || '',

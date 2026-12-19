@@ -1,0 +1,74 @@
+name: 'dsh-ab A/B comparison'
+description: 'Run a dsh-ab A/B comparison (baseline vs candidate agent config / Skill / model) with zero install, then publish the Markdown comparison card to the job summary and as an artifact-ready file.'
+branding:
+  icon: 'bar-chart-2'
+  color: 'purple'
+
+inputs:
+  config:
+    description: 'Path to the dsh-ab config (ab.yaml), relative to the workspace.'
+    required: false
+    default: 'ab.yaml'
+  format:
+    description: 'Report format(s) to write: html, markdown or both.'
+    required: false
+    default: 'both'
+  out:
+    description: 'Base output path for the report. Empty means the CLI default: ab-report.html / ab-report.md next to the config.'
+    required: false
+    default: ''
+  run-summary:
+    description: 'Append the Markdown comparison card to the GitHub job summary (true/false).'
+    required: false
+    default: 'true'
+
+outputs:
+  report:
+    description: 'Path of the Markdown comparison card (empty when format is html).'
+    value: ${{ steps.run.outputs.report }}
+  html:
+    description: 'Path of the single-file HTML comparison card (empty when format is markdown).'
+    value: ${{ steps.run.outputs.html }}
+
+runs:
+  using: 'composite'
+  steps:
+    - id: run
+      shell: bash
+      env:
+        DSH_AB_CONFIG: ${{ inputs.config }}
+        DSH_AB_OUT: ${{ inputs.out }}
+        DSH_AB_FORMAT: ${{ inputs.format }}
+        DSH_AB_SUMMARY: ${{ inputs.run-summary }}
+      run: |
+        set -euo pipefail
+        NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+        if [ "$NODE_MAJOR" -lt 22 ]; then
+          echo "::error::dsh-ab needs Node.js >= 22 on PATH (found $(node --version)). Add actions/setup-node with node-version: 22 before this action."
+          exit 1
+        fi
+        fmt="${DSH_AB_FORMAT:-both}"
+        out_args=()
+        if [ -n "${DSH_AB_OUT:-}" ]; then out_args=(--out "$DSH_AB_OUT"); fi
+        node "$GITHUB_ACTION_PATH/src/cli.js" run "$DSH_AB_CONFIG" --format "$fmt" "${out_args[@]}"
+        dir="$(dirname "$DSH_AB_CONFIG")"
+        html=""
+        md=""
+        if [ -n "${DSH_AB_OUT:-}" ]; then
+          case "$fmt" in
+            html) html="$DSH_AB_OUT" ;;
+            markdown) md="$DSH_AB_OUT" ;;
+            both) html="$DSH_AB_OUT"; md="${DSH_AB_OUT%.html}.md" ;;
+          esac
+        else
+          case "$fmt" in
+            html) html="$dir/ab-report.html" ;;
+            markdown) md="$dir/ab-report.md" ;;
+            both) html="$dir/ab-report.html"; md="$dir/ab-report.md" ;;
+          esac
+        fi
+        echo "html=$html" >> "$GITHUB_OUTPUT"
+        echo "report=$md" >> "$GITHUB_OUTPUT"
+        if [ "${DSH_AB_SUMMARY:-true}" = "true" ] && [ -n "$md" ] && [ -f "$md" ]; then
+          { echo ""; cat "$md"; } >> "$GITHUB_STEP_SUMMARY"
+        fi

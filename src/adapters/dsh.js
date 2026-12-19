@@ -54,13 +54,41 @@ function sessionTokens(env, variant, sessionDirs, startedAt) {
   }
 }
 
+// With --json the headless runner prints one JSON object per line; the first
+// projected event is {type:"session", sessionId, cwd}. That id lets later turns
+// adopt the same persisted session via --session-id.
+export function extractSessionId(stdout) {
+  for (const line of String(stdout || '').split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s.startsWith('{')) continue;
+    try {
+      const o = JSON.parse(s);
+      if (o && typeof o.sessionId === 'string' && (o.type === 'session' || o.type === 'final')) return o.sessionId;
+    } catch { /* not a JSON event line */ }
+  }
+  return null;
+}
+
 export function createDshAdapter({ profile, sessionDirs } = {}) {
+  let sessionId = null;
   return {
     name: 'dsh',
-    run({ prompt, cwd, variant, trial, env, timeoutMs }) {
+    run({ prompt, cwd, variant, trial, env, timeoutMs, turn = 0, turns = null }) {
       const r = resolveDsh(env);
       const targetProfile = variant.profile || profile || 'headless';
-      const argv = [...r.prefix, '--profile', targetProfile, prompt];
+      const multi = Array.isArray(turns) && turns.length > 1;
+      if (turn === 0) sessionId = null;
+      if (multi && turn > 0 && !sessionId) {
+        return Promise.resolve({
+          exitCode: null, stdout: '', stderr: '[dsh-ab] previous turn produced no session id; cannot continue the conversation', durationMs: 0, tokens: null,
+        });
+      }
+      const argv = [
+        ...r.prefix, '--profile', targetProfile,
+        ...(multi && turn > 0 ? ['--session-id', sessionId] : []),
+        ...(multi ? ['--json'] : []),
+        prompt,
+      ];
       const childEnv = { ...env };
       if (r.electron) childEnv.ELECTRON_RUN_AS_NODE = '1';
       return new Promise((resolve) => {
@@ -84,6 +112,10 @@ export function createDshAdapter({ profile, sessionDirs } = {}) {
         child.stderr.on('data', (d) => { stderr += d; });
         const done = (code) => {
           clearTimeout(timer);
+          if (multi) {
+            const id = extractSessionId(stdout);
+            if (id) sessionId = id;
+          }
           let tokens = extractTokens(stdout + '\n' + stderr);
           let tokensSource = tokens ? 'stdout' : null;
           if (!tokens) {
