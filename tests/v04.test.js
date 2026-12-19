@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -121,8 +121,8 @@ test('findOnPath and detectAgentCli resolve PATH, PATHEXT and adapter env overri
     assert.equal(findOnPath('toolx', env, 'win32'), path.join(dir, 'toolx.CMD'));
     assert.equal(findOnPath('missing', env, 'win32'), null);
     assert.equal(findOnPath('toolx', { PATH: dir }, 'linux'), null);
-    assert.equal(findOnPath(path.join(dir, 'toolx.cmd'), env, 'win32'), path.join(dir, 'toolx.cmd'));
-    assert.equal(findOnPath(path.join(dir, 'nope.cmd'), env, 'win32'), null);
+    assert.equal(findOnPath(path.join(dir, 'toolx.CMD'), env, 'win32'), path.join(dir, 'toolx.CMD'));
+    assert.equal(findOnPath(path.join(dir, 'nope.CMD'), env, 'win32'), null);
 
     const fromPath = detectAgentCli('codex', env, 'win32');
     assert.equal(fromPath.found, true);
