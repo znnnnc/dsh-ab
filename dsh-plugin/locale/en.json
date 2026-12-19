@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH A/B",
+    "description": "Run local A/B comparisons of agent skills, prompts and models with dsh-ab."
+  }
+}

@@ -4,7 +4,7 @@
 > 1. GitHub Pages 已部署成功，下面这些链接能打开：项目主页 `https://znnnnc.github.io/dsh-ab/`、示例报告 `https://znnnnc.github.io/dsh-ab/demo/report.html`。（首次需要在仓库 Settings → Pages → Build and deployment 选择 **GitHub Actions**；`pages.yml` 才会生效。）
 > 2. npm 上 `npx dsh-ab --version` 输出 `0.3.0` 或更高。
 > 3. 所有数据来自 `examples/real-ab/` 的一次真实运行（`trials: 1`，同一模型）：no-spec 0/1，18.1 s，tokens 199/158（cache 9472），约 ¥0.0014；with-spec 1/1，25.2 s，tokens 240/94（cache 12288），约 ¥0.0009。这是 **1 道题、每边 1 次** 的结果，只说明这道题上的差距，不要包装成普遍结论。
-> 4. 帖子里统一口径：**不写「首个 / 最强 / 革命性」**；承认只支持两个 variant（baseline / candidate）、检查项只适合能自动判对错的题、codex / claude / cursor 适配器尚未在真实 CLI 上实跑（只用假 CLI 验证过参数与输出解析）。
+> 4. 帖子里统一口径：**不写「首个 / 最强 / 革命性」**；支持 2 个及以上 variant；检查项只适合能自动判对错的题；codex / claude / cursor 适配器尚未在真实 CLI 上实跑（只用假 CLI 验证过参数与输出解析）；DSH 插件未在本机真实安装验证。
 
 链接速查：
 
@@ -18,26 +18,34 @@
 
 ## V2EX · 分享创造
 
-**标题**：dsh-ab — 改了 Agent 的 Skill / 提示词，到底变好了没有？跑个 A/B 看张卡
+**备选标题**（均 ≤ 50 字，任选一个）：
 
-**正文**：
+1. 改了 Skill 到底有没有用？我给 Agent 做了个本地 A/B 对比工具
+2. dsh-ab：给 Agent 的 Skill 和提示词做 A/B 对比的本地 CLI
+3. 别凭感觉调提示词：用 dsh-ab 给 Agent 跑一次对照实验
 
-改 Skill、调提示词、换模型配置的时候，最难回答的一个问题是：到底变好了没有？聊两次感觉好像好了一点，其实说明不了什么。用 LLM 当裁判又贵又不可复现。
+**正文**（约 850 字）：
 
-所以我写了一个小 CLI `dsh-ab`：准备一道能自动判对错的小任务（比如写一个 CSV 解析函数），让 agent 分别在「原配置」和「改后配置」下各做一遍，每遍都在独立临时文件夹里跑，然后跑测试自动改卷，最后出一张对比卡：通过率、平均耗时、token、成本估算，以及一句结论（candidate 更好 / baseline 更好 / 持平）。
+改 Skill、调提示词、换模型配置时，最难回答的是：到底变好了没有？聊两次感觉好像好了，其实说明不了什么；用 LLM 当裁判又贵、不可复现。
 
-上面那张示例卡（在线可看 https://znnnnc.github.io/dsh-ab/demo/report.html ）是真跑出来的：同一道 CSV 解析题，只给一句模糊需求 0/1 通过；多给一份写清边界规则的 HINTS.md（相当于一条 Skill）后 1/1 通过。测试文件放在工作区外面，跑完才注入，baseline 没法提前偷看。
+所以我写了个本地小工具 `dsh-ab`：同一道能自动判对错的题，让 agent 在原配置和改后配置下各跑一遍（各用独立临时文件夹），自动跑测试改卷，输出一张对比卡：通过率、耗时、token、成本估算，和一句结论（candidate 赢 / baseline 赢 / 持平）。
 
-几个特点：
+仓库里的示例是真跑出来的：一道 CSV 解析题，只给模糊需求 0/1 通过；多一份写清边界规则的 HINTS.md（相当于一条 Skill）后 1/1 通过。测试文件放在工作区外、agent 跑完才注入，没法偷看。另一道按团队规范审查代码的题也是 0/1 → 1/1。注意这是每边 1 次、1 道题的结果，不代表普遍结论。
 
-- Node.js ≥ 22，零第三方依赖，`npx dsh-ab ...` 直接跑，不上传数据；
-- 6 个现成任务包：fix-bug、json-extract、skill-fix、code-review、unit-tests、security-review；
-- 支持多轮对话任务、多次重复的统计提示（启发式，不是严格检验）、GitHub Action、Markdown 对比表；
-- 仓库 MIT，自带单元测试：https://github.com/znnnnc/dsh-ab
+特点：
 
-先说实话：目前只有 1 道题、每边 1 次的结果，样本很小；只比较两个方案；只适合能自动判对错的题，写文章这类还是要人看。codex / claude / cursor 适配器是按公开文档写的、用假 CLI 验证过参数和解析，还没在真实 CLI 上实跑。
+- Node ≥ 22，零第三方依赖，`npx dsh-ab` 直接跑，不上传数据；
+- 支持 2 个以上 variant、多轮任务、`doctor` 环境体检、GitHub Action，以及可贴进 PR 评论的 Markdown 表；
+- 6 个内置任务包：fix-bug、json-extract、skill-fix、code-review、unit-tests、security-review；
+- MIT，84 个单测全过；还能作为 DSH 插件安装，在 DSH 里直接触发。
 
-如果你也在折腾 Skill / 提示词，欢迎拿它跑一次自己的 A/B，在回复里贴 `ab.yaml` 或对比卡。用得上的话求个 star，问题和 PR 都欢迎。项目主页：https://znnnnc.github.io/dsh-ab/
+说实话：只适合能自动判对错的题，写文章还得人看；codex / claude / cursor 适配器只按公开文档写、用假 CLI 验证过，没在真实 CLI 上实跑；`trials: 1` 时一次结果可能只是偶然，报告里会标出来。
+
+仓库：https://github.com/znnnnc/dsh-ab
+主页：https://znnnnc.github.io/dsh-ab/
+示例报告：https://znnnnc.github.io/dsh-ab/demo/report.html
+
+你平时怎么判断一条 Skill 值不值得留？欢迎拿它跑一次自己的对比，在回复里贴 `ab.yaml` 或对比卡；顺手点个 star 更是感谢。
 
 ---
 

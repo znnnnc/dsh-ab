@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-ab
+      name: dsh-ab-plugin
+      config: {}

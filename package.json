@@ -11,7 +11,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/v04.test.js tests/packs.test.js tests/usage.test.js",
+    "test": "node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/v04.test.js tests/packs.test.js tests/usage.test.js tests/plugin.test.js",
     "demo": "node src/cli.js run template/ab.yaml",
     "publish:dry-run": "node scripts/publish.mjs --dry-run"
   },

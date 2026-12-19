@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH A/B 对比",
+    "description": "在 DSH 里用 dsh-ab 对 Skill、提示词和模型做本地 A/B 对比。"
+  }
+}

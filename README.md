@@ -96,6 +96,14 @@ node src/cli.js doctor my-ab/ab.yaml
 
 `init` 生成的两个任务：改一个 JSON 字段（`json-version`）、文本替换 `TODO → DONE`（`todo-to-done`）。baseline 是一条 `echo` 占位命令（0/2 通过），candidate 是 `node write.js`（2/2 通过），所以不调模型也能看到完整的对比卡——它演示的是数据流与报告，不是真实模型能力。
 
+### 在 DSH 里使用（插件）
+
+[`dsh-plugin/`](dsh-plugin/README.md) 是一个 Host-only 的 DSH 插件（`dsh-ab-plugin`）：注册名为 `dsh-ab` 的 Skill，装好后在 DSH 里输入 `/dsh-ab`，或直接说「用 dsh-ab 对比一下加了这条 Skill 有没有用」，agent 就会按 Skill 走 `doctor` → `init` → `validate` → `run`。
+
+- 安装：DSH → Plugins → 添加插件 → 填 `dsh-plugin` 目录的绝对路径（或让 agent 用 `plugin_manager` 的 `install_bundle`，`target` 为该目录）。插件未发布到 npm。
+- 插件只注册 Skill，不改其它配置、不联网；CLI 优先用本仓库的 `src/cli.js`，可用环境变量 `DSH_AB_CLI` 覆盖，找不到时退回 `npx dsh-ab`。
+- 验证状态：manifest、`cordis.patch.yml`、locale 与 Skill 注册有单测覆盖；**没有**在本机真实安装进 DSH profile，插件列表显示与 `/dsh-ab` 调用未端到端验证。
+
 ## 配置说明（ab.yaml）
 
 ```yaml
@@ -410,8 +418,8 @@ RESULT: candidate wins (+50 pts)
 
 ```bash
 npm test
-# 等价于（11 个文件，78 个用例）：
-node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/v04.test.js tests/packs.test.js tests/usage.test.js
+# 等价于（12 个文件，84 个用例）：
+node --test tests/yaml.test.js tests/checks.test.js tests/compare.test.js tests/report.test.js tests/runner.test.js tests/adapters.test.js tests/cli-agents.test.js tests/v03.test.js tests/v04.test.js tests/packs.test.js tests/usage.test.js tests/plugin.test.js
 ```
 
 覆盖：YAML 子集解析、检查器与越界防护、聚合/对比结论与统计提示（trials=1 样本不足、一致提升显著、混合不显著、z 边界）、**多 variant 聚合/对比/报告（3 列文本、Markdown、HTML，平局与 baseline 仍最好）**、终端/HTML/Markdown 报告（含转义与 adapter/model 列）、runner 的临时工作区隔离/清理/变体注入/事后隐藏测试注入/超时与异常路径/**多轮 conversation**、五个 adapter 的命令拼装、**伪造 codex/claude/cursor CLI 的端到端验证**（参数、续聊、引号转义、JSON 输出与 usage 解析、失败判定）、**伪造 dsh 的多轮 `--session-id` 续聊**、**`doctor` 环境体检与 PATH 探测（含 Windows PATHEXT）**、**零成本 `init` 模板可直接 run**、内置任务包（fixture 必失败 / 参考解必通过 / 模板 validate 通过）、usage 提取与会话回退/成本估算。测试不调用真实模型。
